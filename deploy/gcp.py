@@ -10,6 +10,7 @@ Every gcloud call passes --project, so the global gcloud config is never changed
   uv run python deploy/gcp.py telemetry --project ID [--store DB ...]     # golden-set scores from local MLflow -> the app
   uv run python deploy/gcp.py uat      --project ID                        # live use from the bucket -> local MLflow
   uv run python deploy/gcp.py status   --project ID
+  uv run python deploy/gcp.py live     --project ID                        # what on the live site is behind main, and what to run (read-only)
   uv run python deploy/gcp.py rollback --project ID [--service app|keycloak]
   uv run python deploy/gcp.py team     --project ID [--member EMAIL ...] [--viewer EMAIL ...] [--remove EMAIL ...]   # owner only
   uv run python deploy/gcp.py env-pull --project ID [--force]               # shared deploy/.env.uat -> local
@@ -496,10 +497,119 @@ def env_pull(c: Ctx, force: bool) -> None:
     print(f"{ENV_FILE} written from the shared copy. Sign-in passwords: the UAT_PASSWORD_* lines.")
 
 
+# The paths each live piece is built from. A commit on main that touches them and is not in the deployed image is
+# not live yet (docs/guides/release.md).
+APP_PATHS = ("src", "agents", "frontend", "data", "Dockerfile", ".dockerignore", "pyproject.toml", "uv.lock")
+KEYCLOAK_PATHS = ("deploy/keycloak", "deploy/demo-credentials.env")
+AGENT_PATHS = ("src", "sql", "data/agent_visible", "agents/brand-briefing", "deploy/agent", "pyproject.toml", "uv.lock")
+TELEMETRY_SNAPSHOT = ROOT / "src" / "pharmagentics" / "api" / "telemetry.json"
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+
+
+def _not_live(deployed: str, paths: tuple[str, ...]) -> str | None:
+    """The newest commit on origin/main touching `paths` ("<sha> <subject>"), if the deployed commit lacks it."""
+    last = _git("log", "-1", "--format=%h %s", "origin/main", "--", *paths)
+    if not last:
+        return None
+    if deployed and subprocess.run(["git", "merge-base", "--is-ancestor", last.split()[0], deployed],
+                                   cwd=ROOT, capture_output=True).returncode == 0:
+        return None
+    return last
+
+
+def _env_keys(text: str | None) -> dict[str, str]:
+    lines = [line for line in (text or "").splitlines() if "=" in line and not line.lstrip().startswith("#")]
+    return {k.strip(): v.strip() for k, _, v in (line.partition("=") for line in lines)}
+
+
+def live(c: Ctx) -> None:
+    """Compare the live site with origin/main and print, in order, the commands that bring it up to date
+    (docs/guides/release.md). Read-only: it changes nothing in the cloud or in the repository, and prints no secret."""
+    if not c.ok("auth", "print-access-token"):
+        sys.exit("gcloud needs a fresh sign-in: run `gcloud auth login`, then this again.")
+    subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT)
+    p = f"--project {c.project}"
+    todo: list[str] = []
+
+    def image_commit(svc: str, job: bool = False) -> str:
+        image = c.gc("run", "jobs" if job else "services", "describe", svc, f"--region={c.region}",
+                     f"--format=value(spec.template.spec.{'template.spec.' if job else ''}containers[0].image)", check=False, quiet_fail=True)
+        tag = image.rsplit("/", 1)[-1]
+        return tag.split(":", 1)[1].split("@")[0] if ":" in tag else ""
+
+    print(f"Live site against origin/main ({_git('rev-parse', '--short=12', 'origin/main')}):")
+    app_commit = image_commit(APP)
+    missing = _not_live(app_commit, APP_PATHS)
+    if missing:
+        print(f"  app       NOT LIVE: {missing}  (deployed {app_commit or 'unknown'})")
+        todo.append("App: CI deploys every merge to main about 10 minutes after it (check: gh run list --branch main -L 4). "
+                    "If the deploy failed or never ran: gh workflow run deploy-uat.yml")
+    else:
+        print(f"  app       up to date (deployed {app_commit})")
+
+    env_text = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.is_file() else None
+    shared = shared_env(c)
+    local_keys, shared_keys = _env_keys(env_text), _env_keys(shared)
+    if env_text is None:
+        print(f"  env       no local {ENV_FILE.name}")
+        todo.append(f"Env: uv run python deploy/gcp.py env-pull {p}")
+    elif shared is None:
+        print("  env       no shared copy yet")
+        todo.append(f"Env: uv run python deploy/gcp.py env-push {p}")
+    elif _norm(shared) == _norm(env_text):
+        print(f"  env       local {ENV_FILE.name} matches the shared copy")
+    else:
+        only_local = sorted(set(local_keys) - set(shared_keys))
+        changed = sorted(k for k in set(local_keys) & set(shared_keys) if local_keys[k] != shared_keys[k])
+        only_shared = sorted(set(shared_keys) - set(local_keys))
+        print(f"  env       differs from the shared copy: only here {only_local or '-'}, only shared {only_shared or '-'}, "
+              f"different values {changed or '-'} (names only)")
+        if only_local and not changed and not only_shared:
+            todo.append(f"Env: your file only adds {', '.join(only_local)}; share it: uv run python deploy/gcp.py env-push {p}")
+        else:
+            todo.append(f"Env: decide which copy is right before deploying Keycloak. Take the shared one: "
+                        f"uv run python deploy/gcp.py env-pull {p} --force; or make yours the shared one: env-push")
+
+    kc_commit = image_commit(KC)
+    missing = _not_live(kc_commit, KEYCLOAK_PATHS)
+    if missing:
+        print(f"  keycloak  NOT LIVE: {missing}  (deployed {kc_commit or 'unknown'})")
+        todo.append(f"Keycloak (needs Docker running): uv run python deploy/gcp.py keycloak {p}")
+    else:
+        print(f"  keycloak  up to date (deployed {kc_commit})")
+
+    agent_commit = image_commit(AGENT_JOB, job=True)
+    missing = _not_live(agent_commit, AGENT_PATHS) if agent_commit else None
+    if not agent_commit:
+        print("  agent     cloud CPU host not deployed (optional)")
+    elif missing:
+        print(f"  agent     behind: {missing}  (deployed {agent_commit}; only used when the app has no Anthropic key and no teammate hosts)")
+        todo.append(f"Optional, the cloud CPU agent host (needs Docker; a 3 GB image): uv run python deploy/gcp.py agent {p}")
+    else:
+        print(f"  agent     up to date (deployed {agent_commit})")
+
+    bucket = c.gc("storage", "cat", f"gs://{c.bucket}/telemetry/eval.json", check=False, quiet_fail=True)
+    try:
+        live_at = json.loads(bucket).get("exported") if bucket else None
+    except ValueError:
+        live_at = None
+    repo_at = json.loads(TELEMETRY_SNAPSHOT.read_text(encoding="utf-8")).get("exported") if TELEMETRY_SNAPSHOT.is_file() else None
+    if repo_at and (not live_at or live_at < repo_at):
+        print(f"  scores    NOT LIVE: the Evaluation page reads the export of {live_at or 'none'}; the repository's is {repo_at}")
+        todo.append(f"Scores (from the checkout whose eval/mlflow store has the runs): uv run python deploy/gcp.py telemetry {p}")
+    else:
+        print(f"  scores    up to date (export of {live_at})")
+
+    print("\nNothing to run." if not todo else "\nTo do, in this order:\n" + "\n".join(f"  {i}. {t}" for i, t in enumerate(todo, 1)))
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["setup", "keycloak", "app", "agent", "feedback", "telemetry", "uat", "status", "rollback", "github-vars",
-                                       "team", "env-push", "env-pull", "anthropic-key"])
+                                       "team", "env-push", "env-pull", "anthropic-key", "live"])
     p.add_argument("--project", required=True)
     p.add_argument("--account", help="gcloud account to use (e.g. mwc2150@columbia.edu); the active account is not changed")
     p.add_argument("--region", default="us-central1")
@@ -543,6 +653,8 @@ def main() -> None:
         env_pull(c, a.force)
     elif a.command == "anthropic-key":
         anthropic_key(c)
+    elif a.command == "live":
+        live(c)
     else:
         for k, v in github_vars(c).items():
             print(f"{k}={v}")
