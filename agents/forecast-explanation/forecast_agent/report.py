@@ -16,6 +16,7 @@ from typing import Annotated
 from pharmagentics.tools.queries import TERRITORY_NAMES, name
 from pharmagentics.tools.registry import FORMATS
 
+from . import sql as S
 from .prose import ACTIONS, BANNED, CATEGORIES
 
 TOKEN = re.compile(r"\{(F\d+):([a-z0-9_]+)\}")
@@ -413,7 +414,7 @@ def code_prose(findings: list[dict]) -> dict[str, str]:
     out = {"summary": " ".join(plain), "key_points": "", "conclusion": ""}
     if lead and not out["summary"]:
         fid = lead["id"]
-        out["summary"] = (f"Over {lead['scope']}, Cardiovela's actual TRx came in at {{{fid}:actual}} against a forecast of "
+        out["summary"] = (f"Over {lead['scope']}, {S.BRAND_NAME}'s actual TRx came in at {{{fid}:actual}} against a forecast of "
                           f"{{{fid}:forecast}}, a miss of {{{fid}:miss}} TRx.")
     for f in findings:
         out[f["id"]] = LEAD_IN.get(f.get("intent") if f["kind"] in ("run", "rerun") else f["kind"], LEAD_IN["run"])
@@ -427,7 +428,7 @@ def layout(findings: list[dict], prose: dict[str, str], title: str) -> str:
     investigation's verified passages and its chart), conclusions with who checks what, and a note on method."""
     lead = _lead(findings)
     scopes = list(dict.fromkeys(f["scope"] for f in findings))
-    out = [f"# {title}", f"Covers: {'; '.join(scopes)}. Brand: Cardiovela (BXA). Measure: TRx against the locked four-week-ahead forecast."]
+    out = [f"# {title}", f"Covers: {'; '.join(scopes)}. Brand: {S.BRAND_LABEL}. Measure: TRx against the locked four-week-ahead forecast."]
     out.append("## Executive summary")
     if lead:
         out.append(f"[[kpis {lead['id']}]]")
@@ -472,7 +473,7 @@ def code_draft(findings: list[dict], title: str) -> str:
     return layout(findings, code_prose(findings), title)
 
 
-PROMPT = """You write the prose of a forecast-miss report for a pharmaceutical Brand Manager, for Cardiovela (BXA), a
+PROMPT = """You write the prose of a forecast-miss report for a pharmaceutical Brand Manager, for <<BRAND>>, a
 fictional brand. Code places the figures, the investigation's verified passages and the charts; you write the words a
 reader needs around them, in full sentences and plain business language. Write it as a report: never mention questions,
 follow-ups, the analyst or this tool; state findings directly ("Southeast missed most", not "the analyst asked..."):
@@ -490,7 +491,7 @@ as (figure), which you must never copy. Percent tokens already include the % sig
 how sure we are about it, give its own confidence word (high, medium, low or inconclusive) in the same sentence; never
 write "confirmed", "proves" or "definitely". Name no cause, territory or product the findings do not hold, recommend
 no action on price, budget, targeting or the forecast, and do not use the words "surveillance" or "new patients". An
-unexplained gap's location is not its cause. Call write_report once."""
+unexplained gap's location is not its cause. Call write_report once.""".replace("<<BRAND>>", S.BRAND_LABEL)
 
 
 def _mask(text: str) -> str:

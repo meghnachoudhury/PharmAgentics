@@ -204,7 +204,7 @@ def weekly(parent: dict, db=DEFAULT_DB) -> dict:
         for w in weeks:
             v = reg.claim("get_forecast", S.fva("variance_trx", [w], cut), territory=cut, week=w)
             p = reg.claim("get_forecast", S.pct_of_forecast([w], cut), "pct1", territory=cut, week=w)
-            prov = reg.scalar(f"select max(actual_is_provisional) from {S.FVA} where product_id = 'BXA' and territory_id = '{cut}' and week_start = DATE '{w}'")
+            prov = reg.scalar(f"select max(actual_is_provisional) from {S.FVA} where product_id = '{S.BRAND}' and territory_id = '{cut}' and week_start = DATE '{w}'")
             lines.append(f"- {w}: {v} TRx ({p})" + (", provisional actual" if prov else ""))
             rows.append({"week": w, "miss": reg.scalar(S.fva("variance_trx", [w], cut)),
                          "pct": reg.scalar(S.pct_of_forecast([w], cut)), "provisional": bool(prov)})

@@ -9,6 +9,8 @@ from datetime import date, timedelta
 from pharmagentics.tools.queries import TERRITORY_NAMES, iso, mondays
 from pharmagentics.tools.window import parse, written_dates_to_iso
 
+from . import sql as S
+
 INTENTS = {
     "reliability": "Is the miss real, or a data issue?",
     "screen": "Rank the largest gaps",
@@ -130,8 +132,8 @@ def parse_scope(question: str, first: str, latest: str, territory: str | None = 
                           if re.search(rf"\b{re.escape(label)}\b", question, re.I)), None)
     scope = Scope(question=question, weeks=sorted(set(weeks)), territory=territory or "NATIONAL", intent=intent, notes=notes)
     if _OTHER_PRODUCT.search(question):
-        scope.out_of_scope = ("Only Cardiovela (BXA) has a locked forecast in this release. Competitor products appear "
-                              "here only as possible drivers of the Cardiovela miss.")
+        scope.out_of_scope = (f"Only {S.BRAND_LABEL} has a locked forecast in this release. Competitor products appear "
+                              f"here only as possible drivers of the {S.BRAND_NAME} miss.")
     elif _ACTION.search(question):
         scope.out_of_scope = ("This agent explains forecast misses. It does not change a forecast or recommend a "
                               "commercial action such as price, budget or targeting.")

@@ -50,7 +50,7 @@ def catalog(w, parts: list[dict]) -> dict[str, dict]:
                               "series": ["Miss", "Beyond peers"]}
     if 1 < len(case.weeks) <= 60:
         rows, eid = w.reg.table("chart_weekly", f"select week_start::varchar, sum(forecast_trx), sum(actual_trx), "
-                                f"sum(variance_trx), max(actual_is_provisional) from {S.FVA} where product_id = 'BXA' "
+                                f"sum(variance_trx), max(actual_is_provisional) from {S.FVA} where product_id = '{S.BRAND}' "
                                 f"and territory_id = '{w.cut}' and week_start in {S.dates(case.weeks)} group by 1 order by 1",
                                 cut=w.cut)
         out["weekly"] = {"kind": "bars", "title": f"Miss by week, {name(w.cut)}", "unit": "TRx", "evidence": eid,

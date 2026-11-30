@@ -118,7 +118,7 @@ class Case:
     # ---- stage 2: data gate --------------------------------------------------------------------------
     def _gate(self) -> None:
         W = self.weeks
-        rows = self.reg.rows(f"select week_start::varchar, territory_id from {S.FVA} where product_id = 'BXA' "
+        rows = self.reg.rows(f"select week_start::varchar, territory_id from {S.FVA} where product_id = '{S.BRAND}' "
                              f"and actual_is_provisional = 1 and week_start in {S.dates(W)} order by 1, 2") if W else []
         self.provisional = sorted({w for w, _ in rows})
         self.provisional_cuts = rows
@@ -193,7 +193,7 @@ class Case:
     def _promotion(self, lo: str, hi: str) -> list[Episode]:
         rows = self.reg.rows(
             "with p as (select territory_id, week_start, rep_calls_aggregated c, rep_vacancy_count_aggregated v, "
-            "median(rep_calls_aggregated) over (partition by territory_id) m from raw.promo_activity where product_id = 'BXA') "
+            f"median(rep_calls_aggregated) over (partition by territory_id) m from raw.promo_activity where product_id = '{S.BRAND}') "
             f"select territory_id, week_start::varchar, c, v, m from p where c < {PROMO_DIP} * m "
             f"and week_start between DATE '{lo}' and DATE '{hi}' order by 1, 2")
         out = []
@@ -210,7 +210,7 @@ class Case:
     def _supply(self, lo: str, hi: str) -> list[Episode]:
         rows = self.reg.rows(
             "select territory_id, week_start::varchar, inventory_fill_rate, distribution_backorder_rate from raw.inventory_weekly "
-            f"where product_id = 'BXA' and inventory_fill_rate < {SUPPLY_FLOOR} and week_start between DATE '{lo}' and DATE '{hi}' order by 1, 2")
+            f"where product_id = '{S.BRAND}' and inventory_fill_rate < {SUPPLY_FLOOR} and week_start between DATE '{lo}' and DATE '{hi}' order by 1, 2")
         out = []
         for t in T:
             mine = [r for r in rows if r[0] == t]
@@ -224,7 +224,7 @@ class Case:
         rows = self.reg.rows(
             "with a as (select plan_id, territory_id, payer_channel, month, covered_lives_weight w, formulary_tier t, prior_authorization pa, "
             "step_therapy st, covered c, lag(formulary_tier) over k pt, lag(prior_authorization) over k ppa, "
-            "lag(step_therapy) over k pst, lag(covered) over k pc from raw.access_status_monthly where product_id = 'BXA' "
+            f"lag(step_therapy) over k pst, lag(covered) over k pc from raw.access_status_monthly where product_id = '{S.BRAND}' "
             "window k as (partition by plan_id order by month)) "
             "select plan_id, territory_id, payer_channel, month::varchar, (t > pt or pa > ppa or st > pst or c < pc) restricted, w "
             "from a where pt is not null and (t <> pt or pa <> ppa or st <> pst or c <> pc) order by 2, 4")
@@ -425,7 +425,7 @@ class Case:
                 moves.append(abs((r.scalar(S.excess(ep.territory, comp.weeks, rest)) or 0) - comp.effect) / abs(comp.effect))
             out["leave_one_out_max_change_pct"] = round(100 * max(moves), 1)
         after = shift(ep.active[-1], 1)
-        bad = {t for (t,) in r.rows(f"select territory_id from {S.FVA} where product_id = 'BXA' and actual_is_provisional = 1 "
+        bad = {t for (t,) in r.rows(f"select territory_id from {S.FVA} where product_id = '{S.BRAND}' and actual_is_provisional = 1 "
                                     f"and week_start = DATE '{after}'")} if after <= self.latest else set()
         controls = [c for c in comp.controls if c not in bad]
         if after <= self.latest and ep.territory not in bad and len(controls) >= 4:
@@ -515,7 +515,7 @@ class Case:
         base = [w for w in (shift(W[0], -i) for i in range(8, 0, -1)) if w >= self.first and w not in self.provisional]
         col = S.SEG_DIMS[dimension]
         filt = f" and payer_channel = '{within_channel}'" if within_channel else ""
-        segs = [r[0] for r in self.reg.rows(f"select distinct {col} from {S.RX} where product_id = 'BXA' "
+        segs = [r[0] for r in self.reg.rows(f"select distinct {col} from {S.RX} where product_id = '{S.BRAND}' "
                                             f"and territory_id = '{territory}'{filt} order by 1")]
         rows = []
         for seg in segs:

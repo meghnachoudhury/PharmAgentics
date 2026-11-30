@@ -380,9 +380,9 @@ def _answer(p: rbac.Principal, lane: str, ref: str, view: str) -> dict:
                 "engine": r.get("engine"), "system": r.get("system"), "data_version": r.get("data_version"),
                 "review_status": signoff.state_of(record),
                 "shown": views.executive_summary(shown, r.get("sections")) if view == "leadership" else shown}
-    brand_access.require_brand(p, "BXA")
+    brand_access.require_forecast(p)
     record = forecast_store.get(ref)
-    if record is None or ("run" not in role.actions and record["review_status"] == forecast_store.NOT_SUBMITTED):
+    if record is None or not brand_access.can_read(p, record) or ("run" not in role.actions and record["review_status"] == forecast_store.NOT_SUBMITTED):
         raise HTTPException(status_code=404, detail="No such Forecast run.")
     report, narrative = record["result"]["report"], record.get("narrative") or {}
     if view == "leadership":

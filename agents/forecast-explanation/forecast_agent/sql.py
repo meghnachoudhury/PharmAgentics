@@ -2,7 +2,14 @@
 governed Registry, so an evidence item can be re-run on the pinned data and must give the same value."""
 from __future__ import annotations
 
+from pharmagentics.tools.brands import FORECAST_BRANDS, PRODUCTS
 from pharmagentics.tools.queries import RX
+
+# The brand every Forecast query, sentence and prompt is about: one setting, so a second forecast brand is a data
+# change here, not an edit across the lane (core-010). Today the only forecast series is Cardiovela's.
+BRAND = FORECAST_BRANDS[0]
+BRAND_NAME = PRODUCTS[BRAND]
+BRAND_LABEL = f"{BRAND_NAME} ({BRAND})"
 
 FVA = "raw.forecast_vs_actual_weekly"
 TERRITORIES = ["NEW_ENGLAND", "MID_ATLANTIC", "GREAT_LAKES", "SOUTHEAST", "SOUTH_CENTRAL", "MOUNTAIN", "PACIFIC", "NORTHWEST"]
@@ -20,7 +27,7 @@ def _terrs(cut) -> str:
 
 
 def fva(col: str, weeks, cut="NATIONAL") -> str:
-    return (f"select coalesce(sum({col}), 0) from {FVA} where product_id = 'BXA' and {_terrs(cut)} "
+    return (f"select coalesce(sum({col}), 0) from {FVA} where product_id = '{BRAND}' and {_terrs(cut)} "
             f"and week_start in {dates(weeks)}")
 
 
@@ -54,7 +61,7 @@ def share_of(part_sql: str, whole_sql: str) -> str:
 
 def bias_rate(launch: str) -> str:
     """The national forecast's usual error before the competitor launch, on final actuals only."""
-    return (f"(select sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = 'BXA' "
+    return (f"(select sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = '{BRAND}' "
             f"and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '{launch}')")
 
 
@@ -63,7 +70,7 @@ def bias(weeks, cut, launch: str) -> str:
 
 
 def bxa_share(weeks, terrs: list[str]) -> str:
-    return (f"select 100.0 * sum(trx) filter (where product_id = 'BXA') / nullif(sum(trx), 0) from {RX} "
+    return (f"select 100.0 * sum(trx) filter (where product_id = '{BRAND}') / nullif(sum(trx), 0) from {RX} "
             f"where week_start in {dates(weeks)} and {_terrs(terrs)}")
 
 
@@ -73,7 +80,7 @@ def product_share(weeks, product: str, terrs: list[str]) -> str:
 
 
 def share_loss(weeks, pre, terrs: list[str]) -> str:
-    """Relative change in BXA's basket share against the weeks before launch, as a fraction."""
+    """Relative change in the brand's basket share against the weeks before launch, as a fraction."""
     return f"(({bxa_share(weeks, terrs)}) / nullif(({bxa_share(pre, terrs)}), 0) - 1)"
 
 
@@ -89,12 +96,12 @@ def minus(total_sql: str, parts: list[str]) -> str:
 
 
 def context_mean(table: str, col: str, weeks, terr: str, scale: float = 1.0) -> str:
-    return (f"select {scale} * avg({col}) from raw.{table} where product_id = 'BXA' and territory_id = '{terr}' "
+    return (f"select {scale} * avg({col}) from raw.{table} where product_id = '{BRAND}' and territory_id = '{terr}' "
             f"and week_start in {dates(weeks)}")
 
 
 def monthly_national_pct(start: str, end: str) -> str:
-    return (f"select 100.0 * sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = 'BXA' "
+    return (f"select 100.0 * sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = '{BRAND}' "
             f"and territory_id = 'NATIONAL' and week_start between DATE '{start}' and DATE '{end}'")
 
 
@@ -103,7 +110,7 @@ SEG_DIMS = {"channel": "payer_channel", "specialty": "hcp_specialty", "plan": "p
 
 
 def seg_weekly(weeks, dim: str, seg: str, own: str | None, channel: str | None = None) -> str:
-    """Average weekly BXA TRx of one segment: in territory `own`, or in every other territory when `own` starts with '!'.
+    """Average weekly TRx of the brand of one segment: in territory `own`, or in every other territory when `own` starts with '!'.
     A plan exists in one territory only, so its peers are the same payer channel elsewhere."""
     col = SEG_DIMS[dim]
     if own and own.startswith("!"):
@@ -112,7 +119,7 @@ def seg_weekly(weeks, dim: str, seg: str, own: str | None, channel: str | None =
     else:
         where = f"territory_id = '{own}'"
         seg_sql = f"{col} = '{seg}'"
-    return (f"select coalesce(sum(trx), 0) / {len(weeks)}.0 from {RX} where product_id = 'BXA' and {where} "
+    return (f"select coalesce(sum(trx), 0) / {len(weeks)}.0 from {RX} where product_id = '{BRAND}' and {where} "
             f"and {seg_sql} and week_start in {dates(weeks)}")
 
 

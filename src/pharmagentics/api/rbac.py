@@ -119,9 +119,9 @@ def require_forecast(request: Request) -> tuple[Principal, Role]:
     role = p.role("forecast")
     if role is None:
         raise HTTPException(status_code=403, detail="Your account has no Forecast role.")
-    from .brand_access import require_brand
+    from .brand_access import require_forecast as require_forecast_brand
 
-    require_brand(p, "BXA")  # the current Forecast series and investigator are BXA-only
+    require_forecast_brand(p)  # a grant for a brand with a forecast series (today Cardiovela only); records check their own
     return p, role
 
 

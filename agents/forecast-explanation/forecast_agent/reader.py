@@ -11,12 +11,13 @@ from typing import Annotated
 
 from pharmagentics.tools.queries import TERRITORY_NAMES, iso, mondays
 
+from . import sql as S
 from .scope import INTENTS, Scope, confident, parse_scope
 
 READ_SECONDS = float(os.environ.get("FORECAST_SCOPE_SECONDS", "120"))
 
 PROMPT = """You read an analyst's question about the gap between the locked weekly TRx forecast and the actual for
-Cardiovela (BXA), a fictional brand, and call set_scope exactly once. Do not answer the question.
+{brand}, a fictional brand, and call set_scope exactly once. Do not answer the question.
 
 The data runs from {first} to {latest}. Today is the week of {latest}; read relative periods ("last August",
 "this summer", "Q3", "the last three months") against it. Seasons: spring Mar to May, summer Jun to Aug, fall
@@ -80,7 +81,7 @@ def read_scope(question: str, first: str, latest: str, spec: str) -> tuple[Scope
         got.update(start=period_start, end=period_end, territory=territory, intent=intent, out_of_scope=out_of_scope)
         return "Recorded. Stop."
 
-    instructions = PROMPT.format(first=first, latest=latest, territories=", ".join(TERRITORY_NAMES),
+    instructions = PROMPT.format(brand=S.BRAND_LABEL, first=first, latest=latest, territories=", ".join(TERRITORY_NAMES),
                                  intents="\n".join(f"  {k}: {v}" for k, v in INTENTS.items()))
     agent = Agent(client=chat_client(spec), name="scope_reader", instructions=instructions, tools=[set_scope],
                   default_options=options(spec))

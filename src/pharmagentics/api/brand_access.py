@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
-from pharmagentics.tools.brands import BRIEFING_ENGINES, PRODUCTS, briefing_brand
+from pharmagentics.tools.brands import BRIEFING_ENGINES, FORECAST_BRANDS, PRODUCTS, briefing_brand
 
 if TYPE_CHECKING:
     from .rbac import Principal, Role
@@ -25,6 +25,23 @@ def allowed_brands(p: Principal) -> set[str]:
 def require_brand(p: Principal, brand_id: str) -> None:
     if brand_id not in allowed_brands(p):
         raise HTTPException(status_code=403, detail="Your account has no access to this brand.")
+
+
+def stored_brand(record: dict) -> str:
+    """The brand a saved Forecast run or report belongs to. Records saved before the brand was stored (2026-11-29)
+    are Cardiovela's, the only forecast series then."""
+    return record.get("brand_id") or "BXA"
+
+
+def can_read(p: Principal, record: dict) -> bool:
+    """Whether this account's grants cover a saved record's own brand (core-010: never a caller's override)."""
+    return stored_brand(record) in allowed_brands(p)
+
+
+def require_forecast(p: Principal) -> None:
+    """A Forecast role needs a grant for at least one brand with a forecast series."""
+    if not allowed_brands(p) & set(FORECAST_BRANDS):
+        raise HTTPException(status_code=403, detail="Your account has no access to a brand with a forecast.")
 
 
 def require_engine(brand_id: str, engine: str) -> None:

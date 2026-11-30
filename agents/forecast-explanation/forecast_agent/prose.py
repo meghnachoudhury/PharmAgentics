@@ -68,7 +68,7 @@ def facts(w, parts: list[dict]) -> tuple[list[dict], dict]:
     add("the unexplained residual as a share of the miss",
         S.share_of(S.minus(w.v_sql, [p["sql"] for p in parts]), w.v_sql), "pct1")
     period = (f"the week of {w.W[0]}" if len(w.W) == 1 else f"the weeks of {w.W[0]} to {w.W[-1]}")
-    scope = {"brand": "Cardiovela (BXA)", "where": "nationally" if w.cut == "NATIONAL" else name(w.cut), "period": period}
+    scope = {"brand": S.BRAND_LABEL, "where": "nationally" if w.cut == "NATIONAL" else name(w.cut), "period": period}
     return out, {"drivers": allowed_drivers, "territories": territories, "residual": residual, "scope": scope}
 
 

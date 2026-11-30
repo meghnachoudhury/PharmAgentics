@@ -24,7 +24,11 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from fastapi.concurrency import run_in_threadpool
 
+from pharmagentics.tools.brands import FORECAST_BRANDS, PRODUCTS
+
 from . import brand_access, forecast_store, rbac, service, store, views
+
+FORECAST_BRAND = FORECAST_BRANDS[0]  # the brand new runs are about; saved runs keep their own brand_id
 from .schemas import ForecastAsk, ForecastFollowup, ForecastReview, ForecastRunRequest
 
 log = logging.getLogger("pharmagentics.forecast")
@@ -255,14 +259,14 @@ def ask(payload: ForecastAsk, response: Response, who=Forecast) -> dict:
     finally:
         reg.close()
     rid = forecast_store.question_id(payload.question + f"|{payload.intent}", payload.territory_id, weeks,
-                                     f"{model or 'rules'}|{investigator_mode()}", version)
+                                     f"{model or 'rules'}|{investigator_mode()}", version, FORECAST_BRAND)
     with forecast_store.LOCK:  # two quick clicks start one investigation, not two
         existing = forecast_store.get(rid)  # a run lost to a restart reads as failed here, so it starts again
         if existing and existing.get("job_status") in ("running", "done"):
             return views.forecast_record(existing, view)
         request = {"question": payload.question, "territory_id": payload.territory_id, "weeks": weeks and [weeks[0], weeks[-1]]}
         record = forecast_store.start_question(rid, request, rbac.pseudonym(p.sub),
-                                               "rules" if investigator_mode() == "rules" else f"agent ({model})")
+                                               "rules" if investigator_mode() == "rules" else f"agent ({model})", FORECAST_BRAND)
         forecast_store.hold(rid)
     threading.Thread(target=_investigate, args=(rid, payload, weeks, model), daemon=True, name=f"forecast-{rid}").start()
     store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine=model or "rules")
@@ -365,9 +369,10 @@ def _follow_up(rid: str, fid: str, question: str, model: str | None, by: str) ->
             out = agent.answer(report["question"], model=model, db=service.DB, territory=territory, weeks=weeks,
                                drop_controls=drop, intent=report.get("intent"), investigator=investigator_mode(), drill=drill_mode())
             child_q = report["question"] + f" [follow-up: {question}]"
-            cid = forecast_store.question_id(child_q, territory, weeks, model or "rules", "followup")
+            brand = brand_access.stored_brand(parent)  # a rerun belongs to its parent's brand
+            cid = forecast_store.question_id(child_q, territory, weeks, model or "rules", "followup", brand)
             forecast_store.start_question(cid, {"question": child_q, "territory_id": territory,
-                                                "weeks": weeks and [weeks[0], weeks[-1]], "parent": rid}, by, model or "rules")
+                                                "weeks": weeks and [weeks[0], weeks[-1]], "parent": rid}, by, model or "rules", brand)
             forecast_store.update(cid, result=_result(cid, out, model), job_status="done")
             child = out.get("report") or {}
             text = child.get("summary") or child.get("headline") or out["answer"].split("\n")[0]
@@ -407,10 +412,10 @@ PINNABLE = {"rerun", "weekly", "explain", "chart", "drill"}
 def pin_followup(run_id: str, followup_id: str, response: Response, who=Forecast) -> dict:
     """Pin a follow-up for the run's report (the investigation itself is always included)."""
     _no_store(response)
-    _p, role = who
+    p, role = who
     rbac.allow(role, "run")
     with _FOLLOWUP_LOCK:
-        record = _record(run_id)
+        record = _record(run_id, p)
         f = next((x for x in record.get("followups", []) if x["id"] == followup_id), None)
         if f is None or f["status"] != "done" or f.get("op") not in PINNABLE:
             raise HTTPException(status_code=409, detail="Only a finished follow-up with content can be pinned.")
@@ -424,10 +429,10 @@ def pin_followup(run_id: str, followup_id: str, response: Response, who=Forecast
 @router.delete("/runs/{run_id}/pins/{followup_id}")
 def unpin_followup(run_id: str, followup_id: str, response: Response, who=Forecast) -> dict:
     _no_store(response)
-    _p, role = who
+    p, role = who
     rbac.allow(role, "run")
     with _FOLLOWUP_LOCK:
-        record = _record(run_id)
+        record = _record(run_id, p)
         record = forecast_store.update(run_id, pins=[x for x in record.get("pins", []) if x != followup_id])
     return views.forecast_record(record, rbac.view_for(role, "analyst"))
 
@@ -438,7 +443,7 @@ def ask_followup(run_id: str, payload: ForecastFollowup, response: Response, who
     _no_store(response)
     p, role = who
     rbac.allow(role, "run")
-    record = _record(run_id)
+    record = _record(run_id, p)
     if record.get("kind") != "question" or record.get("job_status") != "done":
         raise HTTPException(status_code=409, detail="Follow-ups need a finished question run.")
     model = question_model()
@@ -465,7 +470,7 @@ def _no_store(response: Response) -> None:
 @router.get("/status")
 def status(response: Response, p: rbac.Principal = Depends(rbac.require_user)) -> dict:
     _no_store(response)
-    brand_access.require_brand(p, "BXA")
+    brand_access.require_forecast(p)
     role = p.role("forecast")
     return {
         "lane": "forecast", "available": rbac.lane_available("forecast"), "engine": engine_mode(),
@@ -509,16 +514,17 @@ async def context(response: Response, who=Forecast) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     # The Briefing release lists the eight territories; Forecast also runs the national total, first.
     return {"territory_ids": ["NATIONAL", *release.territory_ids], "available_weeks": [d.isoformat() for d in release.available_weeks],
-            "latest_week": release.latest_week.isoformat(), "metric": "TRx", "brand": "BXA Cardiovela"}
+            "latest_week": release.latest_week.isoformat(), "metric": "TRx", "brand": f"{FORECAST_BRAND} {PRODUCTS[FORECAST_BRAND]}"}
 
 
 def _who(p: rbac.Principal, role: rbac.Role) -> dict:
     return {"user": rbac.pseudonym(p.sub), "role": role.name, "persona": role.persona, **p.tag()}
 
 
-def _record(run_id: str) -> dict:
+def _record(run_id: str, p: rbac.Principal) -> dict:
+    """A saved run, if this account's grants cover the run's own brand; otherwise it does not exist (core-010)."""
     record = forecast_store.get(run_id)
-    if record is None:
+    if record is None or not brand_access.can_read(p, record):
         raise HTTPException(status_code=404, detail="No such Forecast run.")
     return record
 
@@ -539,7 +545,7 @@ async def run(payload: ForecastRunRequest, response: Response, background: Backg
                "window_weeks": payload.window_weeks}
     body = {
         "request_id": f"fcst_{payload.territory_id}_{payload.week_start.isoformat()}_{payload.window_weeks}w",
-        "source": "manual", "brand": "BXA Cardiovela", "metric": "TRx", **request,
+        "source": "manual", "brand": f"{FORECAST_BRAND} {PRODUCTS[FORECAST_BRAND]}", "metric": "TRx", **request,
     }
     try:
         result = await run_in_threadpool(pipeline.run_forecast_pipeline, body, engine_mode())
@@ -554,7 +560,7 @@ async def run(payload: ForecastRunRequest, response: Response, background: Backg
     if forecast_store.needs_writer(request, result):
         later = _calls_a_model(result["report"])
         writer = forecast_store.pending_writer() if later else _safe_write(result["report"])
-    record = forecast_store.save(request, result, by=rbac.pseudonym(p.sub), writer=writer)
+    record = forecast_store.save(request, result, by=rbac.pseudonym(p.sub), writer=writer, brand_id=FORECAST_BRAND)
     if later:
         background.add_task(_write_and_store, record["run_id"], result["report"])
     store.record_event("forecast_run", **_who(p, role), forecast_run_id=record["run_id"], view=view)
@@ -564,9 +570,9 @@ async def run(payload: ForecastRunRequest, response: Response, background: Backg
 @router.get("/runs")
 def list_runs(response: Response, status: str | None = None, who=Forecast) -> dict:
     _no_store(response)
-    _p, role = who
+    p, role = who
     rbac.allow(role, "read")
-    rows = [views.forecast_summary(r) for r in forecast_store.all_runs() if _visible(role, r)]
+    rows = [views.forecast_summary(r) for r in forecast_store.all_runs() if _visible(role, r) and brand_access.can_read(p, r)]
     if status:
         rows = [r for r in rows if r["review_status"] == status]
     return {"lane": "forecast", "runs": rows}
@@ -577,7 +583,7 @@ def open_run(run_id: str, response: Response, view: str | None = None, who=Forec
     _no_store(response)
     p, role = who
     rbac.allow(role, "read")
-    record = _record(run_id)
+    record = _record(run_id, p)
     if not _visible(role, record):
         raise HTTPException(status_code=404, detail="No such Forecast run.")
     chosen = rbac.view_for(role, view)
@@ -591,7 +597,7 @@ def submit(run_id: str, response: Response, who=Forecast) -> dict:
     _no_store(response)
     p, role = who
     rbac.allow(role, "run")
-    if _record(run_id).get("kind") == "question":
+    if _record(run_id, p).get("kind") == "question":
         raise HTTPException(status_code=409, detail="A question is submitted through its report: create the report and submit that.")
     try:
         record = forecast_store.submit(run_id, rbac.pseudonym(p.sub), role.name)
@@ -607,7 +613,7 @@ def review(run_id: str, decision: ForecastReview, response: Response, who=Foreca
     _no_store(response)
     p, role = who
     rbac.allow(role, "review")
-    _record(run_id)
+    _record(run_id, p)
     if decision.decision in ("rejected", "returned") and not decision.note:
         word = "rejection" if decision.decision == "rejected" else "return"
         raise HTTPException(status_code=422, detail=f"A {word} needs a note.")

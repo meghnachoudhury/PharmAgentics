@@ -170,7 +170,7 @@ def set_writer(rid: str, writer: dict) -> None:
     mutate(rid, change)
 
 
-def save(request: dict, result: dict, by: str, writer: dict | None = None) -> dict:
+def save(request: dict, result: dict, by: str, writer: dict | None = None, brand_id: str = "BXA") -> dict:
     with LOCK:
         rid = run_id(request, result)
         existing = get(rid)
@@ -180,7 +180,7 @@ def save(request: dict, result: dict, by: str, writer: dict | None = None) -> di
                 return _put(existing)
             return existing
         writer = writer or {"narrative": None, "report_model": "none", "writer_status": "skipped", "writer_attempts": []}
-        record = {"run_id": rid, "created_at": now(), "created_by": by, "request": request, "result": result,
+        record = {"run_id": rid, "brand_id": brand_id, "created_at": now(), "created_by": by, "request": request, "result": result,
                   "review_status": NOT_SUBMITTED, "submitted_by": None, "submitted_at": None,
                   "reviewed_by": None, "reviewed_at": None, "review_decision": None, "review_note": None, "history": [],
                   **writer}
@@ -191,9 +191,12 @@ def _log(record: dict, action: str, by: str, role: str, note: str | None) -> Non
     record["history"].append({"at": now(), "by": by, "role": role, "action": action, "note": note})
 
 
-def question_id(question: str, territory: str | None, weeks: list[str] | None, engine: str, data_version: str) -> str:
-    """The same question and scope on the same data release and engine gives the same run, so a rerun keeps its review."""
-    key = "|".join(str(x) for x in (" ".join(question.lower().split()), territory, weeks and (weeks[0], weeks[-1]), engine, data_version))
+def question_id(question: str, territory: str | None, weeks: list[str] | None, engine: str, data_version: str,
+                brand_id: str = "BXA") -> str:
+    """The same question and scope on the same data release and engine gives the same run, so a rerun keeps its review.
+    Another brand's question is a different run; Cardiovela's ids are unchanged from before the brand was stored."""
+    parts = (" ".join(question.lower().split()), territory, weeks and (weeks[0], weeks[-1]), engine, data_version)
+    key = "|".join(str(x) for x in (parts if brand_id == "BXA" else (*parts, brand_id)))
     return "f-" + hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
@@ -201,10 +204,10 @@ PLACEHOLDER = {"headline": "Investigating…", "drivers": [], "caveats": [], "wh
                "abstained": False, "residual_trx": None, "forecast_trx": None, "actual_trx": None, "variance_pct": None}
 
 
-def start_question(rid: str, request: dict, by: str, engine: str) -> dict:
+def start_question(rid: str, request: dict, by: str, engine: str, brand_id: str = "BXA") -> dict:
     """A question run starts as `running`; the engine fills `result` in the background."""
     with LOCK:
-        record = {"run_id": rid, "kind": "question", "created_at": now(), "created_by": by, "request": request,
+        record = {"run_id": rid, "kind": "question", "brand_id": brand_id, "created_at": now(), "created_by": by, "request": request,
                   "result": {"run_id": rid, "lane": "forecast", "engine": engine, "workflow_status": "Investigating",
                              "report": {**PLACEHOLDER, "question": request["question"], "investigator_mode": engine}},
                   "job_status": "running", "job_error": None, "progress": [],

@@ -16,6 +16,7 @@ from pharmagentics.llm import chat_client
 
 from .models import options
 
+from . import sql as S
 from .engine import Case, Refused
 from .policy import run_rules
 from .scope import INTENTS
@@ -128,7 +129,7 @@ def investigate(case: Case, spec: str, on_step=None) -> dict:
 
     async def run_agent() -> None:
         opts = options(spec)
-        agent = Agent(client=chat_client(spec), name="forecast_investigator", instructions=open(PROMPT, encoding="utf-8").read(),
+        agent = Agent(client=chat_client(spec), name="forecast_investigator", instructions=open(PROMPT, encoding="utf-8").read().replace("<<BRAND>>", S.BRAND_LABEL),
                       tools=[compare, accept_driver, reject_driver, abstain, finish], default_options=opts)
         task = ("Investigate this forecast miss. Decide every candidate with the tools, then call finish.\n\n" + briefing(case))
         stats["llm_calls"] += 1

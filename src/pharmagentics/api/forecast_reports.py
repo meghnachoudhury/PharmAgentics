@@ -18,7 +18,9 @@ import uuid
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import forecast_store, rbac, store
+from pharmagentics.tools.brands import PRODUCTS
+
+from . import brand_access, forecast_store, rbac, store
 from .store import _dump, backend, now
 
 log = logging.getLogger("pharmagentics.forecast.reports")
@@ -112,9 +114,10 @@ def _model() -> str | None:
     return question_model()
 
 
-def _record(rid: str) -> dict:
+def _record(rid: str, p) -> dict:
+    """A report, if this account's grants cover the report's own brand; otherwise it does not exist (core-010)."""
     r = get(rid)
-    if r is None:
+    if r is None or not brand_access.can_read(p, r):
         raise HTTPException(status_code=404, detail="No such report.")
     return r
 
@@ -296,6 +299,8 @@ def routes(Forecast) -> None:
         by = rbac.pseudonym(p.sub)
         with _LOCK:
             run = forecast_store.get(payload.run_id)
+            if run is not None and not brand_access.can_read(p, run):
+                raise HTTPException(status_code=404, detail="No such Forecast run.")
             if run is None or run.get("kind") != "question" or run.get("job_status") != "done":
                 raise HTTPException(status_code=409, detail="A report starts from a finished question run.")
             if run["result"]["report"].get("abstained"):  # nothing was attributed (UAT review 2026-11-27, C-7)
@@ -305,9 +310,10 @@ def routes(Forecast) -> None:
             if existing and existing["review_status"] in EDITABLE:
                 return view(existing, True)
             scope = (run["result"]["report"].get("scope") or {})
-            title = payload.title or (f"Cardiovela forecast performance: {scope.get('territory_name', 'National')}, {scope.get('period', '')}"
-                                      if scope.get("period") else "Cardiovela forecast performance")[:120]
-            r = {"id": "r-" + uuid.uuid4().hex[:12], "title": title.strip(), "created_at": now(), "created_by": by,
+            brand = brand_access.stored_brand(run)  # a report belongs to the brand of the run it starts from
+            title = payload.title or (f"{PRODUCTS[brand]} forecast performance: {scope.get('territory_name', 'National')}, {scope.get('period', '')}"
+                                      if scope.get("period") else f"{PRODUCTS[brand]} forecast performance")[:120]
+            r = {"id": "r-" + uuid.uuid4().hex[:12], "brand_id": brand, "title": title.strip(), "created_at": now(), "created_by": by,
                  "runs": [payload.run_id], "fids": {}, "findings": [], "signature": None, "versions": [], "current": None,
                  "stale": False, "job": {"status": "idle", "message": None}, "review_status": forecast_store.NOT_SUBMITTED,
                  "submitted_by": None, "submitted_at": None, "reviewed_by": None, "reviewed_at": None, "review_note": None,
@@ -325,11 +331,15 @@ def routes(Forecast) -> None:
         _p, role = who
         rbac.allow(role, "run")
         with _LOCK:
-            r = _record(rid)
+            r = _record(rid, who[0])
             _editable(r)
             run = forecast_store.get(payload.run_id)
+            if run is not None and not brand_access.can_read(who[0], run):
+                raise HTTPException(status_code=404, detail="No such Forecast run.")
             if run is None or run.get("kind") != "question" or run.get("job_status") != "done":
                 raise HTTPException(status_code=409, detail="Only a finished question run can be added.")
+            if brand_access.stored_brand(run) != brand_access.stored_brand(r):
+                raise HTTPException(status_code=409, detail="A report covers one brand; this run is about another.")
             if payload.run_id not in r["runs"]:
                 r["runs"].append(payload.run_id)
             put(r)
@@ -341,7 +351,7 @@ def routes(Forecast) -> None:
         _p, role = who
         rbac.allow(role, "run")
         with _LOCK:
-            r = _record(rid)
+            r = _record(rid, who[0])
             _editable(r)
             if run_id == r["runs"][0]:
                 raise HTTPException(status_code=409, detail="The run the report started from stays in it.")
@@ -352,10 +362,10 @@ def routes(Forecast) -> None:
     @router.get("")
     def list_reports(response: Response, who=Forecast) -> dict:
         response.headers["Cache-Control"] = "no-store"
-        _p, role = who
+        p, role = who
         rbac.allow(role, "read")
         analyst = "run" in role.actions
-        rows = [r for r in all_reports() if analyst or r["review_status"] != forecast_store.NOT_SUBMITTED]
+        rows = [r for r in all_reports() if (analyst or r["review_status"] != forecast_store.NOT_SUBMITTED) and brand_access.can_read(p, r)]
         return {"reports": [{"id": r["id"], "title": view(r, False)["title"], "review_status": r["review_status"],
                              "created_at": r["created_at"], "reviewed_at": r.get("reviewed_at"), "findings": len(r["findings"]),
                              "version": r["current"]}
@@ -366,7 +376,7 @@ def routes(Forecast) -> None:
         response.headers["Cache-Control"] = "no-store"
         _p, role = who
         rbac.allow(role, "read")
-        r = _record(rid)
+        r = _record(rid, who[0])
         analyst = "run" in role.actions and view_as != "leadership"
         if "run" not in role.actions and r["review_status"] == forecast_store.NOT_SUBMITTED:
             raise HTTPException(status_code=404, detail="No such report.")
@@ -378,7 +388,7 @@ def routes(Forecast) -> None:
         p, role = who
         rbac.allow(role, "run")
         with _LOCK:
-            r = _record(rid)
+            r = _record(rid, who[0])
             _editable(r)
             instruction = " ".join((payload.instruction or "").split()) or None
             _start_draft(r, instruction, rbac.pseudonym(p.sub))
@@ -390,7 +400,7 @@ def routes(Forecast) -> None:
         p, role = who
         rbac.allow(role, "run")
         with _LOCK:
-            r = _record(rid)
+            r = _record(rid, who[0])
             _editable(r)
             if not 1 <= n <= len(r["versions"]):
                 raise HTTPException(status_code=404, detail="No such version.")
@@ -407,7 +417,7 @@ def routes(Forecast) -> None:
         p, role = who
         rbac.allow(role, "run")
         with _LOCK:
-            r = _record(rid)
+            r = _record(rid, who[0])
             _editable(r)
             findings, signature = collect(r)
             if not r["current"] or signature != r.get("signature"):
@@ -429,7 +439,7 @@ def routes(Forecast) -> None:
         if decision.decision in ("rejected", "returned") and not note:
             raise HTTPException(status_code=422, detail="A rejection or a return needs a note.")
         with _LOCK:
-            r = _record(rid)
+            r = _record(rid, who[0])
             if r["review_status"] != forecast_store.PENDING:
                 raise HTTPException(status_code=409, detail="Only a submitted report can be reviewed.")
             by = rbac.pseudonym(p.sub)

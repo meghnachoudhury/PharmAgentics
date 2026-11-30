@@ -6,6 +6,8 @@ Release membership and per-user grants are applied separately by the API.
 
 PRODUCTS = {"BXA": "Cardiovela", "BXC": "Lipidara", "BXD": "Vascriva", "BXE": "Metacora"}
 BRIEFING_ENGINES = {"BXA": ("scripted", "agent"), "BXC": ("scripted", "agent")}
+# Brands with a locked forecast-versus-actual series. Lipidara (BXC) joins once its series is in data/agent_visible.
+FORECAST_BRANDS = ("BXA",)
 
 
 def product_id(value: str) -> str:
@@ -17,4 +19,10 @@ def product_id(value: str) -> str:
 def briefing_brand(value: str) -> str:
     if value not in BRIEFING_ENGINES:
         raise ValueError("This brand has no implemented Briefing workflow.")
+    return product_id(value)
+
+
+def forecast_brand(value: str) -> str:
+    if value not in FORECAST_BRANDS:
+        raise ValueError("This brand has no forecast series in this release.")
     return product_id(value)

@@ -93,7 +93,7 @@ class Writer:
     # ---- sections -----------------------------------------------------------------------------------
     def header(self) -> str:
         case = self.case
-        issue = self.reg.fact("get_forecast_version", f"select min(forecast_issue_week)::varchar from {S.FVA} where product_id = 'BXA' "
+        issue = self.reg.fact("get_forecast_version", f"select min(forecast_issue_week)::varchar from {S.FVA} where product_id = '{S.BRAND}' "
                               f"and territory_id = '{self.cut}' and week_start = DATE '{case.weeks[0]}'")
         lines = [f"Forecast explanation for {name(self.cut)}, {_span(case.weeks)}. Data version {self.reg.data_version}. "
                  f"The locked forecast for the first week was issued {issue}, four weeks ahead."]
@@ -201,14 +201,14 @@ class Writer:
         t = ep.territory
         if ep.driver == "promotion":
             a = self.c("lookup_promo", S.context_mean("promo_activity", "rep_calls_aggregated", weeks, t), territory=t)
-            b = self.c("lookup_promo", f"select median(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = '{t}'", territory=t)
-            med = f"select median(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = '{t}'"
+            b = self.c("lookup_promo", f"select median(rep_calls_aggregated) from raw.promo_activity where product_id = '{S.BRAND}' and territory_id = '{t}'", territory=t)
+            med = f"select median(rep_calls_aggregated) from raw.promo_activity where product_id = '{S.BRAND}' and territory_id = '{t}'"
             mean = S.context_mean("promo_activity", "rep_calls_aggregated", weeks, t)
             lower = self.c("lookup_promo", f"select 100.0 * (1 - ({mean}) / nullif(({med}), 0))", "pct1", territory=t)
             return f"aggregated rep calls averaged {a} a week against a usual {b}, {lower} lower"
         if ep.driver == "supply":
-            lo = self.c("lookup_inventory", f"select min(inventory_fill_rate) from raw.inventory_weekly where product_id = 'BXA' and territory_id = '{t}' and week_start in {S.dates(weeks)}", "dec2", territory=t)
-            hi = self.c("lookup_inventory", f"select max(inventory_fill_rate) from raw.inventory_weekly where product_id = 'BXA' and territory_id = '{t}' and week_start in {S.dates(weeks)}", "dec2", territory=t)
+            lo = self.c("lookup_inventory", f"select min(inventory_fill_rate) from raw.inventory_weekly where product_id = '{S.BRAND}' and territory_id = '{t}' and week_start in {S.dates(weeks)}", "dec2", territory=t)
+            hi = self.c("lookup_inventory", f"select max(inventory_fill_rate) from raw.inventory_weekly where product_id = '{S.BRAND}' and territory_id = '{t}' and week_start in {S.dates(weeks)}", "dec2", territory=t)
             f = f"{lo} to {hi}, averaging " + self.c("lookup_inventory", S.context_mean("inventory_weekly", "inventory_fill_rate", weeks, t), "dec2", territory=t)
             b = self.c("lookup_inventory", S.context_mean("inventory_weekly", "distribution_backorder_rate", weeks, t, 100), "pct1", territory=t)
             return f"inventory fill ran {f}, with {b} of orders backordered"
@@ -256,10 +256,10 @@ class Writer:
                     out.append("- " + fn[d](self.reg, self.cut, W, ref).text)
             return out
         if "supply" in absent:
-            lo = self.c("lookup_inventory", f"select min(inventory_fill_rate) from raw.inventory_weekly where product_id = 'BXA' and week_start in {S.dates(W)}", "dec3")
-            out.append(f"- Supply: no territory's BXA inventory fill fell below {lo} in these weeks.")
+            lo = self.c("lookup_inventory", f"select min(inventory_fill_rate) from raw.inventory_weekly where product_id = '{S.BRAND}' and week_start in {S.dates(W)}", "dec3")
+            out.append(f"- Supply: no territory's {S.BRAND} inventory fill fell below {lo} in these weeks.")
         if "access" in absent:
-            out.append("- Access: no BXA tier, prior authorization, step therapy or coverage change in these months.")
+            out.append(f"- Access: no {S.BRAND} tier, prior authorization, step therapy or coverage change in these months.")
         if "promotion" in absent:
             out.append("- Promotion: no territory's aggregated rep calls lapsed in these weeks.")
         if "competitor" in absent:
@@ -307,7 +307,7 @@ class Writer:
         after = shift(ep.active[-1], 1)
         if after > self.case.latest:
             return ""
-        bad = {t for (t,) in self.reg.rows(f"select territory_id from {S.FVA} where product_id = 'BXA' "
+        bad = {t for (t,) in self.reg.rows(f"select territory_id from {S.FVA} where product_id = '{S.BRAND}' "
                                           f"and actual_is_provisional = 1 and week_start = DATE '{after}'")}
         controls = [c for c in comp.controls if c not in bad]
         if ep.territory in bad or len(controls) < 4:
@@ -427,7 +427,7 @@ class Writer:
         return "\n".join(lines)
 
     def audit(self) -> str:
-        tie = self.c("validate_and_quantify", f"select count(*) from (select week_start from {S.FVA} where product_id = 'BXA' "
+        tie = self.c("validate_and_quantify", f"select count(*) from (select week_start from {S.FVA} where product_id = '{S.BRAND}' "
                      "group by 1 having sum(forecast_trx) filter (where territory_id <> 'NATIONAL') = sum(forecast_trx) filter (where territory_id = 'NATIONAL') "
                      "and sum(actual_trx) filter (where territory_id <> 'NATIONAL') = sum(actual_trx) filter (where territory_id = 'NATIONAL'))", scope="release")
         weeks = self.c("validate_and_quantify", "select count(*) from raw.calendar", scope="release")
@@ -442,7 +442,7 @@ class Writer:
         p = self.c("get_forecast", S.pct_of_forecast(self.W, self.cut), "pct1", cut=self.cut)
         word = "below" if self.V < 0 else "above"
         where = "nationally" if self.cut == "NATIONAL" else f"in {name(self.cut)}"
-        lines = [f"Cardiovela was {p} {word} forecast {where} over {_span(self.W)}."]
+        lines = [f"{S.BRAND_NAME} was {p} {word} forecast {where} over {_span(self.W)}."]
         named = [q for q in parts if q["episode"] is not None and q["value"] * self.V > 0]
         for q in sorted(named, key=lambda q: -abs(q["value"]))[:2]:
             lines.append(f"{fraction_words(q['value'] / self.V).capitalize()} of the gap matches the {_pretty(q['label'])}.")
