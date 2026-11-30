@@ -91,7 +91,7 @@ def written_dates_to_iso(text: str) -> str:
 
 
 def parse(question: str, first_week: str, latest_week: str, *, briefing: bool = False) -> dict:
-    if briefing:  # the Forecast lane's reading is unchanged (Alvin and Sienna's call)
+    if briefing:  # the Forecast lane converts written dates in forecast_agent/scope.py (its scripted baseline does not)
         question = written_dates_to_iso(question)
     head = question.split(":", 1)[0]
     dates = _ISO.findall(head)

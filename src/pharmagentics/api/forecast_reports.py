@@ -298,6 +298,9 @@ def routes(Forecast) -> None:
             run = forecast_store.get(payload.run_id)
             if run is None or run.get("kind") != "question" or run.get("job_status") != "done":
                 raise HTTPException(status_code=409, detail="A report starts from a finished question run.")
+            if run["result"]["report"].get("abstained"):  # nothing was attributed (UAT review 2026-11-27, C-7)
+                raise HTTPException(status_code=409, detail="This answer attributes nothing, so there is no report to "
+                                    "write. Ask about weeks whose actuals are settled, then create the report.")
             existing = get(run["report_id"]) if run.get("report_id") else None
             if existing and existing["review_status"] in EDITABLE:
                 return view(existing, True)

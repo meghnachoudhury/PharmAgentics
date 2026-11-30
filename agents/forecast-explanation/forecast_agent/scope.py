@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
 from pharmagentics.tools.queries import TERRITORY_NAMES, iso, mondays
-from pharmagentics.tools.window import parse
+from pharmagentics.tools.window import parse, written_dates_to_iso
 
 INTENTS = {
     "reliability": "Is the miss real, or a data issue?",
@@ -83,6 +83,7 @@ def confident(question: str, scope: "Scope") -> bool:
     "this summer", "Q3") go to the model."""
     if scope.out_of_scope or not scope.weeks or any("No week was given" in n for n in scope.notes):
         return False
+    question = written_dates_to_iso(question)  # "Aug 24, 2026" is as explicit as "2026-08-24"
     if re.search(r"\b(q[1-4]|quarter|summer|winter|spring|fall|autumn|last (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|"
                  r"this (year|month|week)|early|late|mid[- ](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|year|month)\w*)\b", question, re.I):
         return False
@@ -110,13 +111,14 @@ def parse_scope(question: str, first: str, latest: str, territory: str | None = 
     question = " ".join(question.split())[:400]
     intent = intent_of(question)
     notes: list[str] = []
+    text = written_dates_to_iso(question)  # dates as the app prints them (UAT review 2026-11-27, C-6)
     if weeks is None:
-        rel = _relative(question, first, latest)
+        rel = _relative(text, first, latest)
         if rel is not None:
             weeks = rel
             notes.append(f"Read as weeks {rel[0]} to {rel[-1]}, counting back from the latest closed week.")
         else:
-            ask = parse(question, first, latest)  # reads the period from the text before any colon
+            ask = parse(text, first, latest)  # reads the period from the text before any colon
             weeks = ask["weeks"]
             if ask["note"]:
                 notes.append(ask["note"])

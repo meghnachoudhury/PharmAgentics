@@ -16,7 +16,7 @@ from typing import Annotated
 from pharmagentics.tools import DEFAULT_DB, Registry
 from pharmagentics.tools.queries import TERRITORY_NAMES, name
 from pharmagentics.tools.registry import digits_outside_tokens
-from pharmagentics.tools.window import parse
+from pharmagentics.tools.window import parse, written_dates_to_iso
 
 from . import sql as S
 
@@ -60,8 +60,9 @@ def route(question: str, parent: dict, first: str, latest: str) -> dict:
         return {"op": "weekly"}
     if re.search(r"\b(why|reject\w*|ruled? out|accept\w*|not a driver|how sure|confiden\w*)\b", q):
         return {"op": "explain", "topic": question}
-    ask = parse(question, first, latest)
-    weeks = ask["weeks"] if re.search(r"\d{4}-\d{2}-\d{2}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b \d{4}", q) else None
+    text = written_dates_to_iso(question)
+    ask = parse(text, first, latest)
+    weeks = ask["weeks"] if re.search(r"\d{4}-\d{2}-\d{2}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b \d{4}", text, re.I) else None
     nat = re.search(r"\b(national|nationally|overall|whole country)\b", q)
     territory = "NATIONAL" if nat else (named[0] if named else None)
     if territory or weeks:

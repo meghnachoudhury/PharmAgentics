@@ -311,7 +311,8 @@ function SectionText({text, charts, kpis, passages}: {text: string, charts?: Rec
   return <div className="mt-2 space-y-3 text-sm leading-relaxed">{out}</div>
 }
 
-const ENGINE_LABEL = (mode?: string) => !mode ? "" : mode === "rules" ? "Rules investigation" : mode === "code" ? "Code only" : mode.startsWith("agent") ? `Agent · ${mode.replace(/^agent \(|\)$/g, "").replace(/\) with rules fallback$/, " · rules fallback")}` : mode
+// No model or vendor name on screen (UAT review 2026-11-27, C-12): the analyst sees who investigated, not which model
+const ENGINE_LABEL = (mode?: string) => !mode ? "" : mode === "rules" ? "Rules investigation" : mode === "code" ? "Code only" : mode.startsWith("agent") ? (/rules fallback/.test(mode) ? "Model investigation · rules fallback" : "Model investigation") : mode
 const CONF_TONE: Record<string, string> = { high: "text-ink", medium: "text-ink", low: "text-amber", inconclusive: "text-amber" }
 
 
@@ -350,10 +351,10 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
       {!!r.sources.length && <p className="mt-1 text-xs text-muted">From: {r.sources.map(s=>s.scope).join(" · ")}</p>}
       {r.review_note && <Notice tone="warn" title="Brand Manager review note" className="mt-3">{r.review_note}</Notice>}
     </article>
-    {drafting && <div role="status" className="rounded-xl border border-rule bg-paper px-5 py-4 text-sm text-ink">{r.job?.step ?? "Drafting"}{r.model ? ` (${modelName(r.model)})` : ""}<span aria-hidden="true"> · {draftSecs} s</span>. Code places every figure, table and chart and checks each paragraph before it appears.{r.model?.startsWith("ollama:") ? " A local model takes a minute or two." : ""}</div>}
+    {drafting && <div role="status" className="rounded-xl border border-rule bg-paper px-5 py-4 text-sm text-ink">{r.job?.step ?? "Drafting"}<span aria-hidden="true"> · {draftSecs} s</span>. Code places every figure, table and chart and checks each paragraph before it appears.{r.model?.startsWith("ollama:") ? " A local model takes a minute or two." : ""}</div>}
     {r.job?.status === "failed" && r.job.message && <Notice tone="error" role="alert">{r.job.message} The last good version is kept.</Notice>}
     {!r.sections.length && !drafting && <p className="text-sm text-muted">No draft yet.</p>}
-    {r.sections.map((sec,i)=><section key={i} className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3><SectionText text={sec.text} charts={r.charts} kpis={r.kpis} passages={r.blocks}/></section>)}
+    {r.sections.map((sec,i)=><section key={i} className="pa-panel rounded-xl border border-rule bg-sheet p-6">{sec.title && <h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3>}<SectionText text={sec.text} charts={r.charts} kpis={r.kpis} passages={r.blocks}/></section>)}
     {editable && <section className={`${PANEL} space-y-3 p-5`}>
       <form onSubmit={e=>{ e.preventDefault(); const t = instruction.trim(); if (t) void act(async()=>{ const v = await draftReport(id, t); setInstruction(""); return v }) }} className="flex flex-col gap-2 sm:flex-row">
         <input value={instruction} onChange={e=>setInstruction(e.target.value)} maxLength={500} disabled={busy || drafting || !r.model} placeholder={r.model ? "Ask for a revision, e.g. shorter, lead with the Southeast, put the chart first" : "Revising by request needs a language model on the server"} className={`${FIELD} flex-1`}/>
@@ -438,7 +439,13 @@ function ForecastReports({me, onOpenRun, onEditing, onShowing}: {me: Me, onOpenR
   </div>
 }
 
-const FOLLOWUP_EXAMPLES = ["Why was this driver accepted?", "Show it week by week", "Plot it by territory", "Split the gap by plan and specialty", "Drop South Central from the controls and rerun", "Same question for Pacific"]
+// Suggestions fit the answer: no driver or control-territory chips when nothing was attributed (UAT review 2026-11-27, C-7)
+function followupExamples(report: ForecastRun["report"]): string[] {
+  const elsewhere = report.territory_id === "PACIFIC" ? "Same question for Southeast" : "Same question for Pacific"
+  if (report.abstained) return ["Show it week by week", report.territory_id === "NATIONAL" ? elsewhere : "Same question nationally"]
+  return [...(report.drivers.length ? ["Why was this driver accepted?"] : []), "Show it week by week", "Plot it by territory",
+    "Split the gap by plan and specialty", ...(report.comparisons?.length ? ["Drop South Central from the controls and rerun"] : []), elsewhere]
+}
 
 const PINNABLE_OPS = new Set(["rerun", "weekly", "explain", "chart", "drill"])
 
@@ -449,7 +456,7 @@ function ForecastFollowups({run, onAsk, onOpen, onPin}: {run: ForecastRun, onAsk
   const items = run.followups ?? []
   return <section className="pa-panel rounded-xl border border-rule bg-sheet p-6">
     <h3 className="text-sm font-semibold">Follow-up questions</h3>
-    <p className="mt-1 text-xs text-muted">Ask about this answer: rerun it elsewhere, drop control territories, explain a decision, show it by week, plot it, or split an unexplained gap. Code computes every number. The investigation above always goes into this question's report; pin the follow-ups you want in it too.</p>
+    <p className="mt-1 text-xs text-muted">Ask about this answer: rerun it elsewhere, drop control territories, explain a decision, show it by week, plot it, or split an unexplained gap. Code computes every number. {run.report.abstained ? "This answer attributes nothing, so it has no report; a rerun on settled weeks can have one." : "The investigation above always goes into this question's report; pin the follow-ups you want in it too."}</p>
     {!!items.length && <ol className="mt-4 space-y-4">{items.map(f=><li key={f.id} className="text-sm">
       <p className="font-medium">{f.question}</p>
       {f.status === "running" ? <p className="mt-1 text-muted">Working…</p> : <div className="mt-1 rounded-lg bg-paper px-3 py-2">{f.chart && f.op === "chart" ? <ForecastChart spec={f.chart}/> : <><SectionText text={f.answer ?? ""}/>{f.chart && <div className="mt-2"><ForecastChart spec={f.chart}/></div>}</>}<div className="mt-2 flex flex-wrap gap-4 text-xs">{f.child_run_id && <button type="button" onClick={()=>onOpen(f.child_run_id!)} className="text-primaryink hover:underline">Open the full rerun</button>}
@@ -458,10 +465,10 @@ function ForecastFollowups({run, onAsk, onOpen, onPin}: {run: ForecastRun, onAsk
           : <button type="button" onClick={()=>void onPin(f.id, true)} className="text-muted hover:text-ink">Pin to the report</button>)}</div></div>}
     </li>)}</ol>}
     <form onSubmit={e=>{ e.preventDefault(); void send(text) }} className="mt-4 flex flex-col gap-2 sm:flex-row">
-      <input value={text} onChange={e=>setText(e.target.value)} maxLength={300} disabled={sending} placeholder="e.g. Drop South Central from the controls and rerun" className={`${FIELD} flex-1`}/>
+      <input value={text} onChange={e=>setText(e.target.value)} maxLength={300} disabled={sending} placeholder={run.report.abstained ? "e.g. Show it week by week" : "e.g. Drop South Central from the controls and rerun"} className={`${FIELD} flex-1`}/>
       <button type="submit" disabled={sending || text.trim().length < 3} className={BTN}>{sending ? "Asking…" : "Ask"}</button>
     </form>
-    <div className="mt-2 flex flex-wrap gap-2">{FOLLOWUP_EXAMPLES.map(q=><button key={q} type="button" disabled={sending} onClick={()=>void send(q)} className="rounded-lg border border-edge px-3 py-1.5 text-xs text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-60">{q}</button>)}</div>
+    <div className="mt-2 flex flex-wrap gap-2">{followupExamples(run.report).map(q=><button key={q} type="button" disabled={sending} onClick={()=>void send(q)} className="rounded-lg border border-edge px-3 py-1.5 text-xs text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-60">{q}</button>)}</div>
   </section>
 }
 
@@ -474,7 +481,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
   return <div className="space-y-4 pa-sequence">
     <article className="pa-panel rounded-xl border border-rule bg-sheet p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-muted">
-        <span>{forecastReviewLabel(run.review_status)}{report.investigator_mode ? ` · ${ENGINE_LABEL(report.investigator_mode)}` : ""}{report.summary_by === "model" ? " · summary worded by the model" : ""}</span>
+        <span>{forecastReviewLabel(run.review_status)}{analystView && report.investigator_mode ? ` · ${ENGINE_LABEL(report.investigator_mode)}` : ""}{analystView && report.summary_by === "model" ? " · summary worded by the model" : ""}</span>
         <ClassLabel tab={`forecast.view.${run.view}`}/>
       </div>
       {report.question && <p className="mt-3 text-sm text-muted" style={{viewTransitionName: RUN_TITLE}}>“{report.question}”</p>}
@@ -484,7 +491,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
       {!running && report.forecast_trx !== null && report.forecast_trx !== undefined && <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{[["Forecast",report.forecast_trx],["Actual",report.actual_trx],["Miss",report.variance_trx]].map(([label,value],i)=><div key={String(label)} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value as number | null)} text={formatNumber(value as number | null)} delay={150 + i * 90}/></dd></div>)}</dl>}
       {!running && report.summary && report.summary.trim() !== report.headline.trim() && <p className="mt-4 text-sm leading-relaxed">{report.summary.startsWith(report.headline) ? report.summary.slice(report.headline.length).trim() : report.summary}</p>}
       {running && <div className="mt-4 space-y-3">
-        <p className="text-sm text-muted">Working for {elapsed} s. Steps appear as they finish; every number is computed by code. With local Qwen, the steps marked "with the model" take the longest.</p>
+        <p className="text-sm text-muted">Working for {elapsed} s. Steps appear as they finish; every number is computed by code. The steps marked "with the model" take the longest.</p>
         {analystView && !!run.progress?.length && <StepList progress={run.progress}/>}
       </div>}
     </article>
@@ -495,7 +502,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
     {!running && report.sections?.map(sec=><section key={sec.id} className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3><SectionText text={sec.text}/></section>)}
     {!running && analystView && !!report.decisions?.length && <section className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">How the investigation decided</span></h3><p className="mt-1 text-xs text-muted">Each decision, who made it and why. Reasons are words only: the agent cannot write a number.</p><ol className="mt-3 space-y-2">{report.decisions.map((d,i)=><li key={i} className="text-sm"><span className={`${TAG} mr-2 ${d.by.startsWith("agent") ? "border-edge text-ink" : "border-rule text-muted"}`}>{d.by}</span><span className="font-medium">{d.action.replace(/_/g, " ")}</span> <span className="text-muted">{d.target}</span><p className="mt-0.5 text-muted">{d.reason}</p></li>)}</ol></section>}
     {!running && analystView && !!report.comparisons?.length && <details className="pa-panel rounded-xl border border-rule bg-sheet p-6"><summary className="cursor-pointer text-sm font-semibold">Comparisons run ({report.comparisons.length})</summary><ul className="mt-3 space-y-3 text-xs">{report.comparisons.map(c=><li key={c.id}><p className="font-medium">{c.id} · {c.episode} · {c.method.replace(/_/g, " ")}{c.flags.length ? ` · flags: ${c.flags.join(", ")}` : ""}</p>{!!c.controls.length && <p className="text-muted">Controls: {c.controls.map(labelTerritory).join(", ")}</p>}<p className="text-muted tabular-nums">{Object.entries(c.stats).flatMap(([k,v])=>v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Record<string, unknown>) : [[k,v] as [string, unknown]]).filter(([,v])=>v !== null && v !== undefined && typeof v !== "object").map(([k,v])=>`${k.replace(/_/g, " ")} ${String(v)}`).join(" · ")}</p></li>)}</ul></details>}
-    {!running && analystView && report.verification?.checks && <p className="text-xs text-muted">Verification {report.verification.verdict}: {report.verification.checks.map(c=>`${c.detail} (${c.status})`).join("; ")}.</p>}
+    {!running && analystView && !report.abstained && report.verification?.checks && <p className="text-xs text-muted">Verification {report.verification.verdict}: {report.verification.checks.map(c=>`${c.detail} (${c.status})`).join("; ")}.</p>}
     {!running && analystView && run.job_status === "done" && onFollowup && onOpen && <ForecastFollowups run={run} onAsk={onFollowup} onOpen={onOpen} onPin={onPin}/>}
   </div>
 }
@@ -559,12 +566,13 @@ const FORECAST_INTENTS: [string, string][] = [
   ["assumptions", "Should forecast assumptions be reviewed?"], ["audit", "Can every finding be verified?"], ["communicate", "A summary for leadership"],
 ]
 
-const FORECAST_EXAMPLES = [
-  "Week of 2026-08-24: How much of the miss does each driver explain?",
+// Dates as the reader's setting prints them ("Aug 24, 2026" by default); the question reader takes either form (C-2, C-6)
+const forecastExamples = () => [
+  `Week of ${labelWeek("2026-08-24")}: How much of the miss does each driver explain?`,
   "Top 5 largest gaps in the last 3 months",
   "Mar to Sep 2026: What are the most plausible commercial drivers?",
-  "Weeks of 2026-06-01 to 2026-06-29, Pacific: What supports or contradicts each hypothesis?",
-  "Week of 2026-05-04, New England: Is the deviation reliable, or a data issue?",
+  `Weeks of ${labelWeek("2026-06-01")} to ${labelWeek("2026-06-29")}, Pacific: What supports or contradicts each hypothesis?`,
+  `Week of ${labelWeek("2026-05-04")}, New England: Is the deviation reliable, or a data issue?`,
   "Mar to Oct 2026: Should any forecast assumptions be reviewed?",
 ]
 
@@ -651,7 +659,7 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
       </div>
       {selected.parent_run_id && <button type="button" disabled={busy} onClick={()=>void open(selected.parent_run_id!)} className="text-xs text-primaryink hover:underline">Follow-up rerun · back to the original report</button>}
       {selected.kind === "question" ? <ForecastQuestionReport run={selected} onFollowup={analyst ? followup : undefined} onOpen={id=>void open(id)} onPin={analyst && selected.view === "analyst" ? pin : undefined}/> : <ForecastReport run={selected}/>}
-      {analyst && selected.view === "analyst" && selected.kind === "question" && selected.job_status === "done" && !selected.report.out_of_scope && <div className="flex flex-wrap items-center justify-end gap-3"><span className="text-xs text-muted">{(selected.pins?.length ?? 0) + 1} item{(selected.pins?.length ?? 0) ? "s" : ""} pinned for the report</span><button type="button" disabled={busy} onClick={()=>void toReport()} className={BTN2}>{selected.report_id ? "Open report" : "Create report"}</button></div>}
+      {analyst && selected.view === "analyst" && selected.kind === "question" && selected.job_status === "done" && !selected.report.out_of_scope && !selected.report.abstained && <div className="flex flex-wrap items-center justify-end gap-3"><span className="text-xs text-muted">{(selected.pins?.length ?? 0) + 1} item{(selected.pins?.length ?? 0) ? "s" : ""} pinned for the report</span><button type="button" disabled={busy} onClick={()=>void toReport()} className={BTN2}>{selected.report_id ? "Open report" : "Create report"}</button></div>}
       <AnswerFeedback lane="forecast" refId={selected.forecast_run_id} view={selected.view} agent={!!selected.report.investigator_mode && !/scripted/i.test(selected.report.investigator_mode)}/>
       {analyst && selected.view === "analyst" && selected.review_status === "pending_review" && <p className="text-sm text-muted"><span className="text-ink">Submitted for Brand Manager approval.</span> It can no longer be edited; the Brand Manager can approve, return or reject it.</p>}
       {analyst && selected.view === "analyst" && section === "workbench" && selected.kind !== "question" && selected.job_status !== "running" && selected.job_status !== "failed" && (selected.review_status === "not_submitted" || selected.review_status === "returned") && <div className="flex justify-end"><button disabled={busy} onClick={()=>void submit()} className={BTN}>Submit to Brand Manager</button></div>}
@@ -666,15 +674,15 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
     </> : <>{analyst && section === "workbench" && <>
       <p className="text-sm text-muted">Ask about forecast versus actual TRx for {context?.brand ?? "BXA Cardiovela"}{context ? `, with data through ${labelWeek(context.latest_week)}` : ""}: how big a miss is, where it sits, what drove it, and what to check.</p>
       <form onSubmit={onAsk} className={`${PANEL} space-y-4 p-6`}>
-        <label className={LABEL}>Your question<textarea value={question} onChange={e=>{ setQuestion(e.target.value); setScope(null) }} disabled={busy} rows={2} maxLength={400} placeholder="e.g. Why did we miss forecast in the week of 2026-08-24?" className={`${FIELD} mt-0.5`}/></label>
-        <div className="flex flex-wrap gap-2">{FORECAST_EXAMPLES.map(q=><button key={q} type="button" disabled={busy} onClick={()=>{ setQuestion(q); void readScope(q) }} className="rounded-lg border border-edge px-3 py-1.5 text-xs text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-60">{q}</button>)}</div>
+        <label className={LABEL}>Your question<textarea value={question} onChange={e=>{ setQuestion(e.target.value); setScope(null) }} disabled={busy} rows={2} maxLength={400} placeholder={`e.g. Why did we miss forecast in the week of ${labelWeek("2026-08-24")}?`} className={`${FIELD} mt-0.5`}/></label>
+        <div className="flex flex-wrap gap-2">{forecastExamples().map(q=><button key={q} type="button" disabled={busy} onClick={()=>{ setQuestion(q); void readScope(q) }} className="rounded-lg border border-edge px-3 py-1.5 text-xs text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-60">{q}</button>)}</div>
         {!scope && <div className="flex justify-end border-t border-rule pt-4"><button type="submit" disabled={busy || question.trim().length < 3} className={BTN}>{busy ? "Reading…" : "Read my question"}</button></div>}
       </form>
       {scope && <section className={`${PANEL} space-y-4 p-6 pa-rise`}>
-        <div><h3 className="text-sm font-semibold">How the agent reads your question</h3><p className="mt-1 text-xs text-muted">Check the scope before anything runs. Change what the question asks, the territory or the weeks if this is not what you meant.</p></div>
+        <div><h3 className="text-sm font-semibold">Check what will be investigated</h3><p className="mt-1 text-xs text-muted">Check the scope before anything runs. Change what the question asks, the territory or the weeks if this is not what you meant.</p></div>
         {scope.out_of_scope ? <Notice tone="warn">{scope.out_of_scope}</Notice> : <>
           <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[120px_1fr]">
-            <dt className="text-muted">Read by</dt><dd>{scope.read_by === "model" ? `${modelName(scope.engine) || "the model"}; code checked every field` : "keyword rules (no model is configured, or the model's reading was unusable)"}</dd>
+            <dt className="text-muted">Read by</dt><dd>{scope.read_by === "model" ? "the language model, with every field checked by code" : "code, from the wording of the question"}</dd>
             <dt className="text-muted">Period</dt><dd>{scope.period} · {scope.n_weeks} week{scope.n_weeks === 1 ? "" : "s"}</dd>
             <dt className="text-muted">Where</dt><dd>{scope.territory_name}</dd>
             <dt className="text-muted">Investigation</dt><dd>{scope.investigator === "model" ? "the model investigates (comparison arm)" : "the rules investigate; code computes every number"}</dd>
@@ -727,7 +735,7 @@ function OverviewWorkspace({me, onBrief, onForecast}: {me: Me, onBrief?: (brand:
 }
 
 // The question the Overview's "Explain the forecast miss" puts in the Forecast form, in the form the reader takes.
-const forecastQuestion = (territory: string, week: string) => `Week of ${week}, ${labelTerritory(territory)}: How much of the miss does each driver explain?`
+const forecastQuestion = (territory: string, week: string) => `Week of ${labelWeek(week)}, ${labelTerritory(territory)}: How much of the miss does each driver explain?`
 
 // The sidebar is a narrow rail of icons; a toggle in the header (or Ctrl+B) opens it to full width, and the page
 // re-centres beside it. The choice is remembered in this browser. On phones the same toggle opens a slide-out menu.

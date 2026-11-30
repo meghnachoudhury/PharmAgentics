@@ -508,3 +508,21 @@ def test_a_review_saved_while_the_writer_runs_is_kept():
         t.join()
     record = forecast_store.get(rid)
     assert record["review_status"] == "approved" and record["writer_status"] == "ok"
+
+
+def test_an_answer_that_attributes_nothing_offers_no_report(monkeypatch):
+    """UAT review 2026-11-27, C-7: a paused attribution is not a finding to write up."""
+    sign_in("dev-forecast-analyst")
+    started = CLIENT.post("/api/forecast/ask", json={"question": "Why did New England miss in the week of May 4, 2026?"}).json()
+    done = _wait(started["forecast_run_id"])
+    assert done["report"]["abstained"] is True and done["report"]["week_start"] == "2026-05-04"
+    assert CLIENT.post("/api/forecast/reports", json={"run_id": started["forecast_run_id"]}).status_code == 409
+
+
+def test_the_scope_reader_takes_dates_as_the_app_prints_them():
+    """The Briefing reader's fix (UAT review 2026-11-27, C-6), for the Forecast lane."""
+    sign_in("dev-forecast-analyst")
+    for q in ("Why did Southeast miss in the week of Aug 24, 2026?", "Why did Southeast miss in the week of 24 Aug 2026?",
+              "Why did Southeast miss in the week of 8/24/2026?"):
+        card = CLIENT.post("/api/forecast/scope", json={"question": q}).json()
+        assert card["weeks"] == ["2026-08-24"] and card["territory"] == "SOUTHEAST", q

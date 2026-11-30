@@ -16,6 +16,15 @@ export type ChartSpec = {
 const LIME = "var(--color-primary)", LAV = "var(--color-human)", RED = "var(--color-neg)", GRID = "var(--color-rule)", AXIS = "var(--color-edge)"
 const fmt = (v: number, unit?: string) => unit === "%" ? `${v.toFixed(1)}%` : Math.round(v).toLocaleString("en-US")
 const short = (s: string, n = 26) => (s.length > n ? s.slice(0, n - 1) + "…" : s)
+// A bar label on up to two lines at word breaks, so a driver name is read in full (UAT review 2026-11-27, U-10)
+function wrap(s: string, n = 28): string[] {
+  if (s.length <= n) return [s]
+  const words = s.split(" ")
+  let first = ""
+  while (words.length && (first ? first.length + 1 : 0) + words[0].length <= n) first += (first ? " " : "") + words.shift()
+  if (!first) return [short(s, n)]
+  return [first, short(words.join(" "), n)]
+}
 
 type LegendItem = [label: string, color: string, style?: "hollow" | "dashed" | "dashed-outline"]
 function Legend({ items }: { items: LegendItem[] }) {
@@ -28,7 +37,8 @@ function Legend({ items }: { items: LegendItem[] }) {
 
 // Signed horizontal bars from a zero line: the contributions from forecast to actual, or territory misses.
 function SignedBars({ rows, series, unit }: { rows: { label: string; values: number[]; note?: string }[]; series: string[]; unit: string }) {
-  const W = 640, labelW = 190, pad = 56, band = series.length > 1 ? 30 : 24, h = 11
+  const twoLine = rows.some(r => wrap(r.label).length > 1)
+  const W = 640, labelW = 190, pad = 56, band = (series.length > 1 ? 30 : 24) + (twoLine ? 10 : 0), h = 11
   // The axis spans the data and always includes zero, so one-signed data uses the full width.
   const all = rows.flatMap(r => r.values)
   const lo = Math.min(0, ...all), hi = Math.max(0, ...all), span = Math.max(1, hi - lo)
@@ -41,7 +51,8 @@ function SignedBars({ rows, series, unit }: { rows: { label: string; values: num
     {rows.map((r, i) => {
       const y0 = i * band + 6
       return <g key={r.label}>
-        <text x={labelW} y={y0 + band / 2} dominantBaseline="middle" textAnchor="end" className="fill-muted text-[12px]">{short(r.label)}</text>
+        <text x={labelW} y={y0 + band / 2} dominantBaseline="middle" textAnchor="end" className="fill-muted text-[12px]"><title>{r.label}</title>{wrap(r.label).map((line, k, all) =>
+          <tspan key={k} x={labelW} dy={k === 0 ? (all.length > 1 ? "-0.6em" : 0) : "1.2em"}>{line}</tspan>)}</text>
         {r.values.map((v, j) => {
           const w = Math.max(1, Math.abs(v) * scale), y = y0 + (series.length > 1 ? j * (h + 2) : (band - h) / 2 - 3)
           const x = v < 0 ? zero - w : zero
