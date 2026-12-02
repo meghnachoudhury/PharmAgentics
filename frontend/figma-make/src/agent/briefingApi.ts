@@ -163,6 +163,7 @@ export type TriagePlan = {
   scope?: string
   manager_order?: string[]
   manager_note?: string
+  manager_confidence?: "high" | "low"  // the manager's own rating of its triage plan (not a story's confidence)
   flagged?: boolean
   flags?: string[]
   corrections?: string[]

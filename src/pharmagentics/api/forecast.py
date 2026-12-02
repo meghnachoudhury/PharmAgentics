@@ -205,8 +205,27 @@ def scope(ask: ForecastAsk, response: Response, who=Forecast) -> dict:
     rbac.allow(who[1], "run")
     if not service.DB.is_file():
         raise HTTPException(status_code=503, detail="DuckDB has not been built. Run the data loader first.")
+    brand = _brand(who[0], ask)
     model = question_model()
-    return {**_scope_card(ask, model), "engine": model or "rules", "investigator": investigator_mode()}
+    card = _scope_card(ask, model)
+    if brand not in FORECAST_BRANDS:
+        card["notes"] = [*card["notes"], f"{PRODUCTS[brand]} has no forecast loaded in this data release yet, so the "
+                         f"explanation says so instead of explaining another brand's miss."]
+    return {**card, "brand_id": brand, "brand_name": PRODUCTS[brand], "engine": model or "rules", "investigator": investigator_mode()}
+
+
+def _brand(p: rbac.Principal, ask: ForecastAsk) -> str:
+    """The brand a question is about, which the account must hold a grant for (core-010)."""
+    brand = ask.brand_id or FORECAST_BRAND
+    brand_access.require_brand(p, brand)
+    return brand
+
+
+def _no_series(brand: str, version: str) -> dict:
+    """The answer for a brand with no forecast-versus-actual series: said in words, with no figure from another brand."""
+    text = (f"There is no {PRODUCTS[brand]} forecast in this data release yet, so there is no {PRODUCTS[brand]} "
+            f"forecast miss to explain. {PRODUCTS[FORECAST_BRAND]} is the only brand with a locked forecast for now.")
+    return {"answer": text, "report": {"out_of_scope": text, "data_version": version}}
 
 
 def _result(rid: str, out: dict, model: str | None) -> dict:
@@ -246,6 +265,7 @@ def ask(payload: ForecastAsk, response: Response, who=Forecast) -> dict:
     p, role = who
     rbac.allow(role, "run")
     view = rbac.view_for(role, payload.view)
+    brand = _brand(p, payload)
     if not service.DB.is_file():
         raise HTTPException(status_code=503, detail="DuckDB has not been built. Run the data loader first.")
     model = question_model()
@@ -259,14 +279,18 @@ def ask(payload: ForecastAsk, response: Response, who=Forecast) -> dict:
     finally:
         reg.close()
     rid = forecast_store.question_id(payload.question + f"|{payload.intent}", payload.territory_id, weeks,
-                                     f"{model or 'rules'}|{investigator_mode()}", version, FORECAST_BRAND)
+                                     f"{model or 'rules'}|{investigator_mode()}", version, brand)
     with forecast_store.LOCK:  # two quick clicks start one investigation, not two
         existing = forecast_store.get(rid)  # a run lost to a restart reads as failed here, so it starts again
         if existing and existing.get("job_status") in ("running", "done"):
             return views.forecast_record(existing, view)
         request = {"question": payload.question, "territory_id": payload.territory_id, "weeks": weeks and [weeks[0], weeks[-1]]}
         record = forecast_store.start_question(rid, request, rbac.pseudonym(p.sub),
-                                               "rules" if investigator_mode() == "rules" else f"agent ({model})", FORECAST_BRAND)
+                                               "rules" if investigator_mode() == "rules" else f"agent ({model})", brand)
+        if brand not in FORECAST_BRANDS:  # nothing to investigate: the run finishes at once and says why
+            record = forecast_store.update(rid, result=_result(rid, _no_series(brand, version), None), job_status="done")
+            store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine="none")
+            return views.forecast_record(record, view)
         forecast_store.hold(rid)
     threading.Thread(target=_investigate, args=(rid, payload, weeks, model), daemon=True, name=f"forecast-{rid}").start()
     store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine=model or "rules")

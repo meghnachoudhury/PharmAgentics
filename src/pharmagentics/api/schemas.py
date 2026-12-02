@@ -256,6 +256,7 @@ class ForecastAsk(BaseModel):
     intent: Literal["reliability", "screen", "where", "drivers", "attribution", "unknowns", "next_checks",
                     "assumptions", "audit", "communicate"] | None = None
     view: Literal["analyst", "leadership"] | None = None
+    brand_id: Brand | None = None  # the brand asked about (the Overview's brand); None is Cardiovela
 
     @field_validator("question")
     @classmethod

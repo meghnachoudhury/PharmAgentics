@@ -310,3 +310,23 @@ def test_invented_story_entries_are_discarded_without_a_revision():
     assert write.check(reply, tokens, 2) == {}
     answer, sentences, dropped = write.clean(reply, tokens, 2)
     assert answer and sentences == {} and dropped == []
+
+
+@needs_db
+def test_the_manager_sees_the_territory_the_scope_prefix_names(monkeypatch):
+    """2026-11-29: a brief started from the Overview names its territory only in the code-written prefix. The manager
+    was shown only the text after the colon, could not find the territory a card says "the question asks about", and
+    marked the plan low-confidence. It now gets the prefix as the question's scope."""
+    import briefing_agent as agent
+
+    seen = {}
+
+    async def fake_ask(spec, prompt, log, name):
+        seen[name] = prompt
+        return '{"order": [], "confidence": "high"}'
+
+    monkeypatch.setattr(agent, "_ask", fake_ask)
+    agent.triage("Week of 2026-10-05 in Pacific: What changed this week?", "ollama:stub", brand_id="BXC")
+    prompt = seen["manager_triage"]
+    assert "Question from the brand team: What changed this week?" in prompt
+    assert "a territory named here counts as named by the question): Week of 2026-10-05 in Pacific" in prompt

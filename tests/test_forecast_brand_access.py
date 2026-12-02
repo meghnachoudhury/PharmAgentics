@@ -126,6 +126,35 @@ def test_a_report_covers_one_brand():
     assert CLIENT.post(f"/api/forecast/reports/{report}/runs", json={"run_id": b}).status_code == 409
 
 
+LIPIDARA = "Week of 2026-08-24, Pacific: How much of the Lipidara miss does each driver explain?"
+
+
+def test_the_overview_fills_a_lipidara_forecast_question_like_cardiovelas_and_the_run_says_there_is_no_forecast():
+    """From the Overview, Lipidara's "Explain the forecast miss" reads into the same scope card as Cardiovela's, with
+    its brand on it. Lipidara has no forecast series, so the run finishes at once, says so, and shows no figure."""
+    sign_in("dev-tester")
+    card = CLIENT.post("/api/forecast/scope", json={"question": LIPIDARA, "brand_id": "BXC"}).json()
+    assert (card["brand_id"], card["brand_name"], card["out_of_scope"]) == ("BXC", "Lipidara", None)
+    assert (card["territory"], card["weeks"], card["intent"]) == ("PACIFIC", ["2026-08-24"], "attribution")
+    assert any("Lipidara has no forecast" in n for n in card["notes"])
+    plain = CLIENT.post("/api/forecast/scope", json={"question": QUESTION}).json()
+    assert plain["brand_name"] == "Cardiovela" and not any("no forecast" in n for n in plain["notes"])
+
+    run = CLIENT.post("/api/forecast/ask", json={"question": LIPIDARA, "brand_id": "BXC", "territory_id": "PACIFIC",
+                                                 "week_from": "2026-08-24", "week_to": "2026-08-24", "intent": card["intent"]}).json()
+    assert run["job_status"] == "done"
+    report = run["report"]
+    assert "no Lipidara forecast" in report["out_of_scope"] and report["abstained"]
+    assert report["forecast_trx"] is None and report["actual_trx"] is None and not re.search(r"\d", report["headline"])
+    assert forecast_store.get(run["forecast_run_id"])["brand_id"] == "BXC"
+
+
+def test_a_lipidara_forecast_question_needs_the_lipidara_grant():
+    sign_in("dev-forecast-analyst")  # Cardiovela only
+    assert CLIENT.post("/api/forecast/scope", json={"question": LIPIDARA, "brand_id": "BXC"}).status_code == 403
+    assert CLIENT.post("/api/forecast/ask", json={"question": LIPIDARA, "brand_id": "BXC"}).status_code == 403
+
+
 def test_the_agent_queries_and_words_name_the_one_forecast_brand():
     from forecast_agent import sql as S
 

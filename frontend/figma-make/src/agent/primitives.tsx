@@ -1,6 +1,6 @@
-import { useEffect, useRef, type CSSProperties, type HTMLAttributes, type ReactNode, type RefObject } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type RefObject } from "react"
 import { useDrawOnView } from "../motion"
-import { fmtDate, getSettings } from "../userSettings"
+import { fmtDate, getSettings, motionReduced } from "../userSettings"
 
 /* Visual identity and SVG icon geometry. One icon set, outline style, stroke 1.6 next to 14px text.
    Always pass a size class (h-4 w-4, h-5 w-5): a className without one lets the SVG grow to fill its row. */
@@ -11,6 +11,7 @@ const PATHS={
   back:"M15 18l-6-6 6-6",
   menu:"M4 7h16M4 12h16M4 17h16",
   chevronRight:"M9 6l6 6-6 6",
+  clock:"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2",
   check:"M5 12.5l4.5 4.5L19 7.5",
   panel:"M4 5h16v14H4zM9.5 5v14",
   trend:"M4 17l5-5 4 3 7-8M15 7h5v5",
@@ -26,29 +27,101 @@ const PATHS={
   gear:"M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
 } as const
 export type IconName = keyof typeof PATHS
-/* A headline number that rolls in like a combination lock (index.css .pa-roll, Michael 2026-11-27): each digit is a
-   wheel that spins, blurred, through the digits and clicks to its value, each wheel at its own speed; commas, points and
-   signs stand still. It always lands on the real figure, about a second in. Screen readers and copying get the number
-   whole; with reduced motion the wheels start where they stop. Key it by its text where it is used, so a new value
-   spins again. `delay` (ms) staggers several numbers. */
-/* A block whose padlock numbers (RollIn) wait to spin until it first scrolls into view, the way a chart waits to draw:
-   a table further down the page spins when it is reached, not unseen at load. */
+/* A block that is marked when it first scrolls into view (index.css .pa-inview), the way a chart waits to draw. */
 export function InView({as: Tag = "div", children, ...rest}: {as?: "div" | "section", children: ReactNode} & HTMLAttributes<HTMLElement>) {
   const ref = useDrawOnView<HTMLElement>(0.05)
   return <Tag ref={ref as RefObject<HTMLDivElement>} {...rest}>{children}</Tag>
 }
 
-export function RollIn({text, delay = 0}: {text: string, delay?: number}) {
+/* A number that rolls in like a combination lock (Michael, 2026-11-27), the same way everywhere however many are on
+   screen (2026-12-02). It is plain text until it first scrolls into view: one observer per scroll box (mark the
+   scrolling element data-roll-box; without one, the page). Seen figures join one queue in reading order and start a
+   few per frame, so a page of 400 flows at the pace of a page of 4 and nothing mounts in one burst. Each digit is a
+   wheel (one line of text per digit, moved by transform only) that passes 0-9 once or twice at its own speed and
+   clicks to its value; commas, points and signs stand still. Once landed it is plain text again in the same box
+   (.pa-rest). Screen readers and copying get the number whole; with reduced motion it stays plain text. Key it by its
+   text where it is used, so a new value spins again. */
+const PER_FRAME = 8
+type Waiting = {top: number, left: number, start: () => void}
+const queue: Waiting[] = []
+let frame = 0
+function pump() {
+  frame = 0
+  queue.sort((a, b) => a.top - b.top || a.left - b.left)
+  for (const w of queue.splice(0, PER_FRAME)) w.start()
+  if (queue.length) frame = requestAnimationFrame(pump)
+}
+function enqueue(w: Waiting) {
+  queue.push(w)
+  if (!frame) frame = requestAnimationFrame(pump)
+}
+
+type Watch = {io: IntersectionObserver, calls: Map<Element, (top: number, left: number) => void>}
+const watchers = new Map<Element | null, Watch>()
+
+function release(root: Element | null, w: Watch, el: Element) {
+  w.calls.delete(el); w.io.unobserve(el)
+  if (!w.calls.size) { w.io.disconnect(); if (watchers.get(root) === w) watchers.delete(root) }
+}
+
+function watch(el: Element, seen: (top: number, left: number) => void): () => void {
+  const root = el.closest("[data-roll-box]")
+  let w = watchers.get(root)
+  if (!w) {
+    const calls = new Map<Element, (top: number, left: number) => void>()
+    const io = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        const call = e.isIntersecting && calls.get(e.target)
+        if (!call) continue
+        release(root, mine, e.target)
+        call(e.boundingClientRect.top, e.boundingClientRect.left)
+      }
+    }, {root, threshold: 0.5})
+    const mine: Watch = {io, calls}
+    w = mine
+    watchers.set(root, w)
+  }
+  w.calls.set(el, seen); w.io.observe(el)
+  const own = w
+  return () => release(root, own, el)
+}
+
+function Wheels({text}: {text: string}) {
   let seed = text.length * 7 + 3
   return <><span className="pa-roll" aria-hidden="true">{[...text].map((c, i) => {
-    if (!/[0-9]/.test(c)) return <span key={i} className="pa-reel"><span className="pa-reel-strip"><span>{c}</span></span></span>
+    if (!/[0-9]/.test(c)) return <span key={i} className="pa-reel">{c}</span>
     seed = (seed * 31 + c.charCodeAt(0) * 7 + i * 13) % 997
     const laps = 1 + (seed % 2), to = laps * 10 + Number(c)   // the wheel passes 0-9 once or twice, then stops on the digit
-    const style = {"--from": seed % 10, "--to": to, "--dur": `${720 + (seed % 5) * 110}ms`, "--d": `${delay + i * 35}ms`} as CSSProperties
-    return <span key={i} className="pa-reel"><span className="pa-reel-strip" style={style}>
-      {Array.from({length: to + 1}, (_, k) => <span key={k}>{k % 10}</span>)}</span></span>
+    const style = {"--from": seed % 10, "--to": to, "--dur": `${720 + (seed % 5) * 110}ms`, "--d": `${i * 35}ms`} as CSSProperties
+    return <span key={i} className="pa-reel"><span className="pa-reel-strip" style={style}>{Array.from({length: to + 1}, (_, k) => k % 10).join("\n")}</span></span>
   })}</span><span className="sr-only">{text}</span></>
 }
+
+function Figure({text}: {text: string}) {
+  const [phase, setPhase] = useState<"wait" | "spin" | "rest">("wait")
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (motionReduced() || typeof IntersectionObserver === "undefined" || !ref.current) return
+    let live = true
+    const stop = watch(ref.current, (top, left) => enqueue({top, left, start: () => { if (live) setPhase("spin") }}))
+    return () => { live = false; stop() }
+  }, [])
+  // the slowest wheel turns for 720 + 4 * 110 ms, and each digit starts 35 ms after the one before
+  useEffect(() => {
+    if (phase !== "spin") return
+    const t = setTimeout(() => setPhase("rest"), text.length * 35 + 1300)
+    return () => clearTimeout(t)
+  }, [phase])
+  return phase === "spin" ? <Wheels text={text}/> : <span ref={ref} className="pa-rest">{text}</span>
+}
+
+export function RollIn({text}: {text: string}) {
+  return /\d/.test(text) ? <Figure key={text} text={text}/> : <>{text}</>
+}
+
+/* A table value that is a figure (1,234 · 12.5% · +3 pts), as against a name, an id or a date, for tables whose cells
+   hold any text. */
+export const isFigure = (s: string) => /^[-+−$€£]?\d[\d,]*(\.\d+)?\s?(%|[KMBkmb]|pts?|x)?$/.test(s.trim())
 
 /* A person's initial in a circle (the account button, Michael 2026-11-27). `rank` picks the fill (index.css --pa-rank-N,
    a rainbow by seniority); the name always sits beside it, so the colour only helps. */
@@ -56,6 +129,15 @@ export function Avatar({name, rank, size = "sm"}: {name: string, rank: number, s
   const initial = (name.trim()[0] ?? "?").toLocaleUpperCase()
   return <span aria-hidden="true" style={{background: `var(--pa-rank-${rank})`, color: "var(--pa-onrank)"}}
     className={`grid shrink-0 select-none place-items-center rounded-full font-display font-bold leading-none ${size === "md" ? "h-9 w-9 text-base" : "h-7 w-7 text-[13px]"}`}>{initial}</span>
+}
+
+/* A page with a lane's initials on it (WB, FE): the sidebar's All briefings and All reports (Michael, 2026-12-02).
+   Same outline and stroke as Icon; the letters are the heading font, filled with the same colour. */
+export function DocIcon({label,className="h-4 w-4"}:{label:string,className?:string}) {
+  return <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M15.5 2H4.5a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1V7zM15.5 2v5h5"/>
+    <text x="12" y="18.6" textAnchor="middle" fill="currentColor" stroke="none" fontSize="9" fontWeight="700" textLength="10.5" lengthAdjust="spacingAndGlyphs" style={{fontFamily: "var(--font-display)"}}>{label}</text>
+  </svg>
 }
 
 export function Icon({name,className="h-4 w-4"}:{name:IconName,className?:string}) {

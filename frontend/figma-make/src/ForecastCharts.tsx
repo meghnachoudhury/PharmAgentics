@@ -6,6 +6,7 @@
 // encoding.
 import { useState, type CSSProperties } from "react"
 import { useDrawOnView } from "./motion"
+import { RollIn } from "./agent/primitives"
 
 export type ChartSpec = {
   kind: "waterfall" | "bars" | "lines"; title: string; unit?: string; series?: string[]
@@ -150,6 +151,6 @@ export function ForecastChart({ spec, standalone = false }: { spec: ChartSpec; s
     <div className="mt-2">{body}</div>
     <Legend items={legend}/>
     <details className="mt-3"><summary className="cursor-pointer text-xs font-medium text-ink">Data</summary>
-      <table className="mt-2 text-xs tabular-nums"><tbody>{table.map(([k, v]) => <tr key={k}><td className="py-0.5 pr-4 text-muted">{k}</td><td className="py-0.5 text-ink">{v}</td></tr>)}</tbody></table></details>
+      <table className="mt-2 text-xs tabular-nums"><tbody>{table.map(([k, v]) => <tr key={k}><td className="py-0.5 pr-4 text-muted">{k}</td><td className="py-0.5 text-ink"><RollIn text={v}/></td></tr>)}</tbody></table></details>
   </figure>
 }
