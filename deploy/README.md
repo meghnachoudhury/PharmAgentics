@@ -40,7 +40,7 @@ Without Keycloak: `docker run --rm -p 8080:8080 -e PHARMAGENTICS_AUTH=dev pharma
 
 ## Google Cloud
 
-Needs: an **open** billing account, `gcloud` signed in, Docker running. Every command passes `--project`, so your default gcloud project is never changed.
+Needs: an **open** billing account, `gcloud` signed in, Docker running. Every command passes `--project`, so your default gcloud project is never changed. For a release to the existing project, follow the checklist in [`docs/guides/release.md`](../docs/guides/release.md); `gcp.py live` says what is behind `main`.
 
 ```powershell
 uv run python deploy/gcp.py setup    --project <new-project-id> --billing <ACCOUNT_ID>

@@ -77,7 +77,10 @@ Open http://localhost:8080. Without Keycloak, `docker run --rm -p 8080:8080 -e P
 
 ## Deploy, check and roll back
 
+The step-by-step checklist, and what each kind of change needs, is [`docs/guides/release.md`](../guides/release.md). Start with `live`: it says what on the site is behind `main` and what to run.
+
 ```powershell
+uv run python deploy/gcp.py live     --project pharmagentics --account <you>   # what is behind main, and the commands (read-only)
 uv run python deploy/gcp.py status   --project pharmagentics --account <you>   # URLs and live revisions
 uv run python deploy/gcp.py app      --project pharmagentics --account <you>   # build and deploy the app
 uv run python deploy/gcp.py rollback --project pharmagentics --account <you>   # previous app revision, no rebuild

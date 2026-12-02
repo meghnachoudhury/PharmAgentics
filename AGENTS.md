@@ -27,6 +27,7 @@ This file is the shared instruction set for coding agents; `CLAUDE.md` only impo
 - Do not edit the Forecast lane's personas, evaluation (Sienna's Personas & Eval Design: FE-01 to FE-31, TC-01 to TC-12), constitution or specs; cite them by ID. The Forecast golden cases and any FE scorers are drafts until Alvin and Sienna confirm them.
 - LLM judges are report-only until their agreement with human labels clears the bar (Evaluation Pack open item 2). Never gate a merge on a judge score before that.
 - Do not push to GitHub or open pull requests unless the user asks.
+- **Live site:** a merge to `main` deploys only the app. Sign-in pages, UAT logins, Evaluation scores and the agent host are separate steps. Follow `docs/guides/release.md`: after a merge, `uv run python deploy/gcp.py live --project pharmagentics` lists what is behind and the command for each. When the user asks to deploy, finish the whole checklist and report what is live. Every pull request names the steps it needs after merge.
 
 ## Workflow (full version: `docs/guides/workflow.md`)
 

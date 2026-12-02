@@ -117,3 +117,18 @@ def test_failed_event_write_does_not_stop_the_briefing(monkeypatch, tmp_path):
 
     with patch.object(store, "backend", return_value=Broken()):
         store.record_event("requested", user="u-x")  # must not raise
+
+
+def test_live_compares_env_files_by_key_and_reads_comments_as_nothing():
+    """gcp.py live (docs/guides/release.md) says which keys differ, by name; it never needs to print a value."""
+    text = "# Local UAT stack secrets\nA=1\n  # B=2\nC = x=y\nnot a line\n"
+    assert gcp._env_keys(text) == {"A": "1", "C": "x=y"}
+    assert gcp._env_keys(None) == {}
+
+
+def test_live_reads_each_piece_from_the_paths_it_is_built_from():
+    """A commit that touches only docs never makes the app, Keycloak or the agent host look behind."""
+    for paths in (gcp.APP_PATHS, gcp.KEYCLOAK_PATHS, gcp.AGENT_PATHS):
+        assert not any(p.startswith("docs") or p.endswith(".md") for p in paths)
+    assert "deploy/keycloak" in gcp.KEYCLOAK_PATHS and "deploy/demo-credentials.env" in gcp.KEYCLOAK_PATHS
+    assert {"src", "frontend", "Dockerfile"} <= set(gcp.APP_PATHS)
