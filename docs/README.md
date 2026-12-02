@@ -7,7 +7,7 @@ This folder holds the project's written documentation, grouped by type.
 - `planning/`: Markdown copies of the source documents from Google Drive. See [planning/README.md](planning/README.md) for their precedence.
 - `adr/`: architecture decision records. Numbered, one decision each.
 - `architecture/`: draw.io diagrams. The code map is printed on demand: `uv run python -m pharmagentics.devtools.codemap`.
-- `guides/`: how-to guides: `build-and-run.md`, `workflow.md`, `duckdb-first-run.md`, `multi-brand-uat.md` and `briefing-ui-integration.md`.
+- `guides/`: how-to guides: `release.md` (the live-site checklist), `build-and-run.md`, `workflow.md`, `duckdb-first-run.md`, `multi-brand-uat.md` and `briefing-ui-integration.md`.
 - `team/`: `TEAM.md`, how to use, host, run and deploy the web app.
 
 ## Where the rest lives
