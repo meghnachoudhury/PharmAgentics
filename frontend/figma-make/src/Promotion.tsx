@@ -1,7 +1,7 @@
 // The Marketer's promotion panel (v2, Michael 2026-11-27): the promotion read under a territory story and the budget note
 // after the stories. Everything shown arrives from the server; nothing here computes a number. The range is never a
 // return on spend.
-import { longDates } from "./agent/primitives"
+import { RollIn, longDates } from "./agent/primitives"
 import type { PromotionRead, PromotionMeasure } from "./agent/briefingApi"
 
 const SEPARABLE: Record<string, string> = {access: "access", competitor: "the competitor launch", holiday: "the calendar"}
@@ -29,8 +29,8 @@ const CELL = "px-1.5 sm:px-2.5 py-1.5"
 function Row({label, m, moved}: {label: string, m: PromotionMeasure, moved?: boolean}) {
   return <tr role="row" className="border-b border-rule/60 align-baseline max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:gap-x-3 max-sm:py-2">
     <th scope="row" role="rowheader" className={`${CELL} text-left font-medium text-ink max-sm:col-start-1 max-sm:row-start-1 max-sm:px-0 max-sm:py-0`}>{label}</th>
-    <td role="cell" className={`${CELL} whitespace-nowrap text-right text-ink max-sm:col-start-1 max-sm:row-start-2 max-sm:px-0 max-sm:py-0 max-sm:text-left`}>{m.before} <span aria-hidden="true" className="text-muted">→</span><span className="sr-only"> to </span> {m.after}</td>
-    <td role="cell" className={`${CELL} whitespace-nowrap text-right text-ink max-sm:col-start-2 max-sm:row-start-1 max-sm:px-0 max-sm:py-0`}>{m.change ? `${m.direction} ${m.change}` : m.direction}</td>
+    <td role="cell" className={`${CELL} whitespace-nowrap text-right text-ink max-sm:col-start-1 max-sm:row-start-2 max-sm:px-0 max-sm:py-0 max-sm:text-left`}><RollIn text={m.before}/> <span aria-hidden="true" className="text-muted">→</span><span className="sr-only"> to </span> <RollIn text={m.after}/></td>
+    <td role="cell" className={`${CELL} whitespace-nowrap text-right text-ink max-sm:col-start-2 max-sm:row-start-1 max-sm:px-0 max-sm:py-0`}>{m.change ? <>{m.direction} <RollIn text={m.change}/></> : m.direction}</td>
     <td role="cell" className={`${CELL} text-left max-sm:col-start-2 max-sm:row-start-2 max-sm:px-0 max-sm:py-0 max-sm:text-right`}>{moved && <span className="rounded-full border border-rule px-2 py-0.5 text-[11px] text-muted">moved</span>}</td>
   </tr>
 }

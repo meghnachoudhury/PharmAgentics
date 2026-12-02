@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { Toaster, toast } from "sonner"
-import { Avatar, BrandMark, Icon, InView, Notice, RollIn, longDates, modelName, plainModels, plainValue, useModalFocus, type IconName } from "./agent/primitives"
+import { Avatar, BrandMark, DocIcon, Icon, InView, Notice, RollIn, longDates, modelName, plainModels, plainValue, useModalFocus, type IconName } from "./agent/primitives"
 import { TelemetryWorkspace } from "./Telemetry"
 import { BRIEF_TITLE, RUN_TITLE, openInTransition, pageChange } from "./motion"
 import { SettingsWorkspace } from "./Settings"
@@ -183,9 +183,9 @@ function AccountMenu({me}: {me: Me}) {
 }
 
 // Data classification of a tab or view (core-009), from classification.json. A quiet marking, not a warning (Michael,
-// 2026-11-27: the bare upper-case word read as shouting): a hairline chip with a shield, the level in sentence case and
-// a four-step meter that shows where it sits from Public to Sensitive; hover gives the level's meaning. Only Sensitive,
-// the highest level, takes a colour. No enforcement here.
+// 2026-11-27: the bare upper-case word read as shouting): the level in sentence case in a hairline chip, no icon or
+// meter (2026-12-02: they were overbearing); hover gives the level, its rank and its meaning. Only Sensitive, the
+// highest level, takes a colour. No enforcement here.
 let classificationCache: Promise<Classification | null> | null = null
 function useClassification(): Classification | null {
   const [c,setC] = useState<Classification | null>(null)
@@ -217,10 +217,8 @@ function ClassLabel({tab, header=false}: {tab: string, header?: boolean}) {
   if (!level || (header && others > 0)) return null
   const rank = c!.levels.indexOf(level), steps = c!.levels.length
   return <span data-tip={`Data classification: ${level.label}, level ${rank + 1} of ${steps}. ${level.description}`}
-    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-[3px] font-sans text-[11px] leading-none ${level.id === "sensitive" ? "border-neg/40 text-neg" : "border-rule text-muted"}`}>
-    <Icon name="shield" className="h-3 w-3"/>
-    <span><span className="sr-only">Data classification: </span>{level.label}<span className="sr-only">, level {rank + 1} of {steps}</span></span>
-    <span aria-hidden="true" className="flex items-end gap-[2px]">{c!.levels.map((l,i)=><span key={l.id} className={`w-[3px] rounded-[1px] bg-current ${i <= rank ? "" : "opacity-25"}`} style={{height: 3 + i * 2}}/>)}</span>
+    className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-[3px] font-sans text-[11px] leading-none ${level.id === "sensitive" ? "border-neg/40 text-neg" : "border-rule text-muted"}`}>
+    <span className="sr-only">Data classification: </span>{level.label}<span className="sr-only">, level {rank + 1} of {steps}</span>
   </span>
 }
 
@@ -242,6 +240,18 @@ const TAG = "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-x
 // A note that something was withheld or unresolved: plain words with a small warning icon, no pill and no fill
 const Flag = ({children, className = ""}: {children: ReactNode, className?: string}) => <p className={`flex items-center gap-1.5 text-xs font-medium text-ink ${className}`}><Icon name="warning" className="h-3.5 w-3.5 shrink-0 text-amber"/>{children}</p>
 
+// A brief with a Low-confidence story (`abstained`: code confirmed no driver for it) names that story and jumps to it,
+// instead of a bare "Unresolved findings" the reader cannot place (Michael, 2026-12-02).
+type StorySection = {number: string, title: string, card?: {confidence: string} | null}
+function LowConfidence({briefId, sections}: {briefId: string, sections?: StorySection[] | null}) {
+  const low = (sections ?? []).filter(s => s.card?.confidence === "Low")
+  if (!low.length) return <Flag>A story has low confidence</Flag>
+  const jump = (n: string) => { const h = document.getElementById(`memo-${briefId}-${n}`); if (!h) return
+    h.scrollIntoView({behavior: motionReduced() ? "auto" : "smooth", block: "start"}); h.setAttribute("tabindex", "-1"); h.focus({preventScroll: true}) }
+  return <Flag>Low confidence:{low.map((s, i) => <span key={s.number}>{i ? "," : ""}{" "}<button type="button" onClick={() => jump(s.number)}
+    className="font-medium text-primaryink underline decoration-dotted underline-offset-2 hover:decoration-solid">{s.title}</button></span>)}</Flag>
+}
+
 function ForecastReport({run}: {run: ForecastRun}) {
   const report = run.report
   return <div className="space-y-4 pa-sequence">
@@ -253,10 +263,10 @@ function ForecastReport({run}: {run: ForecastRun}) {
       {report.abstained && <Flag className="mt-3">Attribution paused</Flag>}
       <h2 className="mt-3 text-2xl">{report.headline}</h2>
       <p className="mt-1.5 text-sm text-muted">{labelTerritory(report.territory_id)} · week ending {labelWeek(report.week_ending)} · {report.window_weeks}-week window</p>
-      <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{[["Forecast",report.forecast_trx],["Actual",report.actual_trx],["Variance",report.variance_trx]].map(([label,value],i)=><div key={String(label)} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value as number | null)} text={formatNumber(value as number | null)} delay={150 + i * 90}/></dd></div>)}</dl>
+      <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{[["Forecast",report.forecast_trx],["Actual",report.actual_trx],["Variance",report.variance_trx]].map(([label,value],i)=><div key={String(label)} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value as number | null)} text={formatNumber(value as number | null)}/></dd></div>)}</dl>
       {report.variance_pct !== null && report.variance_pct !== undefined && <p className="mt-3 text-sm text-muted tabular-nums">Variance {(report.variance_pct * 100).toFixed(1)}% · residual {formatNumber(report.residual_trx)} TRx · verification {report.verification?.verdict ?? "—"}</p>}
     </article>
-    <InView as="section" className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">Drivers</span></h3>{report.drivers.length ? <ul className="mt-2 divide-y divide-rule">{report.drivers.map(d=><li key={d.driver} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><span className="capitalize">{d.driver}</span><span className="tabular-nums text-muted"><span className="text-ink"><RollIn key={formatNumber(d.impact_trx)} text={formatNumber(d.impact_trx)} delay={200}/> TRx</span> · {d.confidence}</span></li>)}</ul> : <p className="mt-2 text-sm text-muted">No driver attribution is shown because the data-quality gate paused this run.</p>}</InView>
+    <InView as="section" className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">Drivers</span></h3>{report.drivers.length ? <ul className="mt-2 divide-y divide-rule">{report.drivers.map(d=><li key={d.driver} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><span className="capitalize">{d.driver}</span><span className="tabular-nums text-muted"><span className="text-ink"><RollIn key={formatNumber(d.impact_trx)} text={formatNumber(d.impact_trx)}/> TRx</span> · {d.confidence}</span></li>)}</ul> : <p className="mt-2 text-sm text-muted">No driver attribution is shown because the data-quality gate paused this run.</p>}</InView>
     {!!report.caveats.length && <Notice tone="warn" title="Caveats" className="p-6"><ul className="mt-2 list-disc space-y-1 pl-5">{report.caveats.map(c=><li key={c}>{c}</li>)}</ul></Notice>}
     {!!report.what_to_check.length && <section className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">What to check next</span></h3><ul className="mt-2 divide-y divide-rule">{report.what_to_check.map(c=><li key={c.question} className="py-3 text-sm"><p className="font-medium">{c.question}</p><p className="mt-1 text-muted">{c.why}</p><p className="mt-1 text-xs text-muted">Owner: <span className="text-ink">{c.owner}</span></p></li>)}</ul></section>}
     {run.view === "analyst" && run.stages && <section className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">How this explanation was made</span></h3><ol className="mt-2 divide-y divide-rule">{run.stages.map(s=><li key={s.stage} className="flex items-baseline justify-between gap-3 py-2 text-sm"><span><span className="mr-2 tabular-nums text-muted">{s.stage}</span>{s.name}</span><span className="text-xs text-muted">{s.status}</span></li>)}</ol></section>}
@@ -290,7 +300,7 @@ function StepList({progress}: {progress: { tool: string; args: Record<string, un
 
 type Kpis = { forecast: number; actual: number; miss: number; miss_pct?: number; scope: string }
 function KpiBoxes({k}: {k: Kpis}) {
-  return <InView className="my-2"><dl className="grid grid-cols-3 divide-x divide-rule border-y border-rule">{([["Forecast", k.forecast], ["Actual", k.actual], ["Miss", k.miss]] as const).map(([label, value], i)=><div key={label} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value)} text={formatNumber(value)} delay={150 + i * 90}/></dd></div>)}</dl>
+  return <InView className="my-2"><dl className="grid grid-cols-3 divide-x divide-rule border-y border-rule">{([["Forecast", k.forecast], ["Actual", k.actual], ["Miss", k.miss]] as const).map(([label, value], i)=><div key={label} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value)} text={formatNumber(value)}/></dd></div>)}</dl>
     <p className="mt-1.5 text-xs text-muted">{k.scope}{k.miss_pct !== undefined ? ` · ${Math.abs(k.miss_pct).toFixed(1)}% ${k.miss < 0 ? "below" : "above"} forecast` : ""}</p></InView>
 }
 
@@ -488,7 +498,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
       {report.abstained && !running && <Flag className="mt-3">{report.out_of_scope ? "Out of scope" : "Attribution paused"}</Flag>}
       <h2 className="mt-2 text-2xl">{running ? "Investigating…" : report.headline}</h2>
       {!running && report.week_start && <p className="mt-1.5 text-sm text-muted">{labelTerritory(report.territory_id)} · {report.window_weeks === 1 ? `week of ${labelWeek(report.week_start)}` : `${report.window_weeks} weeks from ${labelWeek(report.week_start)}`}{report.set_aside_weeks?.length ? ` · ${report.set_aside_weeks.length} provisional week${report.set_aside_weeks.length > 1 ? "s" : ""} set aside` : ""}</p>}
-      {!running && report.forecast_trx !== null && report.forecast_trx !== undefined && <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{[["Forecast",report.forecast_trx],["Actual",report.actual_trx],["Miss",report.variance_trx]].map(([label,value],i)=><div key={String(label)} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value as number | null)} text={formatNumber(value as number | null)} delay={150 + i * 90}/></dd></div>)}</dl>}
+      {!running && report.forecast_trx !== null && report.forecast_trx !== undefined && <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{[["Forecast",report.forecast_trx],["Actual",report.actual_trx],["Miss",report.variance_trx]].map(([label,value],i)=><div key={String(label)} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value as number | null)} text={formatNumber(value as number | null)}/></dd></div>)}</dl>}
       {!running && report.summary && report.summary.trim() !== report.headline.trim() && <p className="mt-4 text-sm leading-relaxed">{report.summary.startsWith(report.headline) ? report.summary.slice(report.headline.length).trim() : report.summary}</p>}
       {running && <div className="mt-4 space-y-3">
         <p className="text-sm text-muted">Working for {elapsed} s. Steps appear as they finish; every number is computed by code. The steps marked "with the model" take the longest.</p>
@@ -496,9 +506,9 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
       </div>}
     </article>
     {!running && !!report.charts_shown?.length && <section className="space-y-3">{report.charts_shown.map(k=>report.charts?.[k] && <ForecastChart key={k} spec={report.charts[k]} standalone/>)}{analystView && <p className="text-xs text-muted">{report.charts_by === "model" ? "Chart chosen by the model for this question; drawn from the answer's own numbers." : "Default chart for this kind of question; drawn from the answer's own numbers."}</p>}</section>}
-    {!running && !!report.drivers.length && <InView as="section" className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">Drivers</span></h3><ul className="mt-2 divide-y divide-rule">{report.drivers.map(d=><li key={(d.label ?? d.driver) + d.impact_trx} className="py-2.5 text-sm"><div className="flex flex-wrap items-baseline justify-between gap-2"><span>{d.label ?? d.driver}</span><span className="tabular-nums text-muted"><span className="text-ink"><RollIn key={formatNumber(d.impact_trx)} text={formatNumber(d.impact_trx)} delay={200}/> TRx</span> · <span className={CONF_TONE[d.confidence] ?? ""}>{d.confidence}</span></span></div>{analystView && !!d.confidence_reasons?.length && <p className="mt-1 text-xs text-muted">{d.confidence_reasons.join("; ")}</p>}</li>)}
-      {report.bias_trx !== null && report.bias_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm text-muted"><span>Usual forecast bias</span><span className="tabular-nums"><RollIn key={formatNumber(report.bias_trx)} text={formatNumber(report.bias_trx)} delay={260}/> TRx</span></li>}
-      {report.residual_trx !== null && report.residual_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><span>Unexplained residual</span><span className="tabular-nums"><RollIn key={formatNumber(report.residual_trx)} text={formatNumber(report.residual_trx)} delay={300}/> TRx</span></li>}</ul></InView>}
+    {!running && !!report.drivers.length && <InView as="section" className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">Drivers</span></h3><ul className="mt-2 divide-y divide-rule">{report.drivers.map(d=><li key={(d.label ?? d.driver) + d.impact_trx} className="py-2.5 text-sm"><div className="flex flex-wrap items-baseline justify-between gap-2"><span>{d.label ?? d.driver}</span><span className="tabular-nums text-muted"><span className="text-ink"><RollIn key={formatNumber(d.impact_trx)} text={formatNumber(d.impact_trx)}/> TRx</span> · <span className={CONF_TONE[d.confidence] ?? ""}>{d.confidence}</span></span></div>{analystView && !!d.confidence_reasons?.length && <p className="mt-1 text-xs text-muted">{d.confidence_reasons.join("; ")}</p>}</li>)}
+      {report.bias_trx !== null && report.bias_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm text-muted"><span>Usual forecast bias</span><span className="tabular-nums"><RollIn key={formatNumber(report.bias_trx)} text={formatNumber(report.bias_trx)}/> TRx</span></li>}
+      {report.residual_trx !== null && report.residual_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><span>Unexplained residual</span><span className="tabular-nums"><RollIn key={formatNumber(report.residual_trx)} text={formatNumber(report.residual_trx)}/> TRx</span></li>}</ul></InView>}
     {!running && report.sections?.map(sec=><section key={sec.id} className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3><SectionText text={sec.text}/></section>)}
     {!running && analystView && !!report.decisions?.length && <section className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">How the investigation decided</span></h3><p className="mt-1 text-xs text-muted">Each decision, who made it and why. Reasons are words only: the agent cannot write a number.</p><ol className="mt-3 space-y-2">{report.decisions.map((d,i)=><li key={i} className="text-sm"><span className={`${TAG} mr-2 ${d.by.startsWith("agent") ? "border-edge text-ink" : "border-rule text-muted"}`}>{d.by}</span><span className="font-medium">{d.action.replace(/_/g, " ")}</span> <span className="text-muted">{d.target}</span><p className="mt-0.5 text-muted">{d.reason}</p></li>)}</ol></section>}
     {!running && analystView && !!report.comparisons?.length && <details className="pa-panel rounded-xl border border-rule bg-sheet p-6"><summary className="cursor-pointer text-sm font-semibold">Comparisons run ({report.comparisons.length})</summary><ul className="mt-3 space-y-3 text-xs">{report.comparisons.map(c=><li key={c.id}><p className="font-medium">{c.id} · {c.episode} · {c.method.replace(/_/g, " ")}{c.flags.length ? ` · flags: ${c.flags.join(", ")}` : ""}</p>{!!c.controls.length && <p className="text-muted">Controls: {c.controls.map(labelTerritory).join(", ")}</p>}<p className="text-muted tabular-nums">{Object.entries(c.stats).flatMap(([k,v])=>v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Record<string, unknown>) : [[k,v] as [string, unknown]]).filter(([,v])=>v !== null && v !== undefined && typeof v !== "object").map(([k,v])=>`${k.replace(/_/g, " ")} ${String(v)}`).join(" · ")}</p></li>)}</ul></details>}
@@ -579,7 +589,7 @@ const forecastExamples = () => [
 type ForecastSection = "workbench" | "approved" | "reports"
 // A request from the sidebar's Recents: open this run or report, or show the whole list ("list").
 type ForecastOpen = {kind: "run" | "report" | "list", id: string, n: number}
-function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onShowing}: {me: Me, section: ForecastSection, onSection: (s: ForecastSection) => void, onBusy?: (busy: boolean) => void, ask?: {question: string, n: number} | null,
+function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onShowing}: {me: Me, section: ForecastSection, onSection: (s: ForecastSection) => void, onBusy?: (busy: boolean) => void, ask?: {question: string, brand?: string, n: number} | null,
   openItem?: ForecastOpen | null, onShowing?: (key: string | null) => void}) {
   const r = me.lanes.forecast
   const analyst = !!r?.actions.includes("run")
@@ -615,15 +625,17 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
   // With no run open, a list that still shows one investigating is polled quietly until it finishes.
   useEffect(()=>{ if (!analyst || selected || !bgRunning) return; const t = setInterval(()=>{ listForecasts().then(rs=>{ setBgRunning(isRunning(rs)); if (sectionRef.current === "workbench") setRuns(rs) }).catch(()=>{}) }, 3000); return ()=>clearInterval(t) }, [analyst, selected, bgRunning])
   // Step one reads the question into a scope card; step two runs the investigation on the (possibly edited) scope.
-  const readScope = async (q: string) => { setBusy(true); setError(null); try { const sc = await forecastScope({question: q}); setScope(sc); setIntent(sc.intent); setTerritory(sc.territory); setWeekFrom(sc.weeks[0] ?? ""); setWeekTo(sc.weeks[sc.weeks.length - 1] ?? "") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
+  // The brand comes from the Overview (Lipidara or Cardiovela); a typed question or an example is Cardiovela's.
+  const [brand,setBrand] = useState<string | null>(null)
+  const readScope = async (q: string, b = brand) => { setBusy(true); setError(null); try { const sc = await forecastScope({question: q, brand_id: b}); setScope(sc); setIntent(sc.intent); setTerritory(sc.territory); setWeekFrom(sc.weeks[0] ?? ""); setWeekTo(sc.weeks[sc.weeks.length - 1] ?? "") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   const onAsk = async (event: React.FormEvent) => { event.preventDefault(); if (question.trim().length >= 3) await readScope(question.trim()) }
   // The confirmed scope always travels with the question, so the run uses exactly what the analyst saw.
-  const investigate = async () => { if (!scope) return; setBusy(true); setError(null); try { setSelected(await askForecast({question: scope.question, territory_id: territory, week_from: weekFrom || null, week_to: weekTo || null, intent: intent || null})); setScope(null); await refresh() } catch(e) { setError(message(e)) } finally { setBusy(false) } }
+  const investigate = async () => { if (!scope) return; setBusy(true); setError(null); try { setSelected(await askForecast({question: scope.question, territory_id: territory, week_from: weekFrom || null, week_to: weekTo || null, intent: intent || null, brand_id: scope.brand_id ?? null})); setScope(null); await refresh() } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   const pin = async (followupId: string, on: boolean) => { if (!selected) return; setError(null); try { setSelected(await (on ? pinFollowup : unpinFollowup)(selected.forecast_run_id, followupId)) } catch(e) { setError(message(e)) } }
   const toReport = async () => { if (!selected) return; setBusy(true); setError(null); try { const v = await createReport({run_id: selected.forecast_run_id}); pendingReport = v.id; onSection("reports") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   useEffect(()=>{ if (pendingRun && section === "workbench") { const id = pendingRun; pendingRun = null; void open(id) } }, [section])
   // A question from the Overview's "Explain the forecast miss": read into the scope card for the analyst to check, as if typed.
-  useEffect(()=>{ if (!ask || !analyst) return; setSelected(null); setQuestion(ask.question); void readScope(ask.question) }, [ask?.n])  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ if (!ask || !analyst) return; setSelected(null); setQuestion(ask.question); setBrand(ask.brand ?? null); void readScope(ask.question, ask.brand ?? null) }, [ask?.n])  // eslint-disable-line react-hooks/exhaustive-deps
   // From Recents: a run opens here; a report (or the whole list) remounts the reports list, which reads pendingReport.
   const [reportsKey,setReportsKey] = useState(0)
   const [reportShowing,setReportShowing] = useState<string | null>(null)
@@ -675,7 +687,7 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
       <p className="text-sm text-muted">Ask about forecast versus actual TRx for {context?.brand ?? "BXA Cardiovela"}{context ? `, with data through ${labelWeek(context.latest_week)}` : ""}: how big a miss is, where it sits, what drove it, and what to check.</p>
       <form onSubmit={onAsk} className={`${PANEL} space-y-4 p-6`}>
         <label className={LABEL}>Your question<textarea value={question} onChange={e=>{ setQuestion(e.target.value); setScope(null) }} disabled={busy} rows={2} maxLength={400} placeholder={`e.g. Why did we miss forecast in the week of ${labelWeek("2026-08-24")}?`} className={`${FIELD} mt-0.5`}/></label>
-        <div className="flex flex-wrap gap-2">{forecastExamples().map(q=><button key={q} type="button" disabled={busy} onClick={()=>{ setQuestion(q); void readScope(q) }} className="rounded-lg border border-edge px-3 py-1.5 text-xs text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-60">{q}</button>)}</div>
+        <div className="flex flex-wrap gap-2">{forecastExamples().map(q=><button key={q} type="button" disabled={busy} onClick={()=>{ setQuestion(q); setBrand(null); void readScope(q, null) }} className="rounded-lg border border-edge px-3 py-1.5 text-xs text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-60">{q}</button>)}</div>
         {!scope && <div className="flex justify-end border-t border-rule pt-4"><button type="submit" disabled={busy || question.trim().length < 3} className={BTN}>{busy ? "Reading…" : "Read my question"}</button></div>}
       </form>
       {scope && <section className={`${PANEL} space-y-4 p-6 pa-rise`}>
@@ -684,6 +696,7 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
           <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[120px_1fr]">
             <dt className="text-muted">Read by</dt><dd>{scope.read_by === "model" ? "the language model, with every field checked by code" : "code, from the wording of the question"}</dd>
             <dt className="text-muted">Period</dt><dd>{scope.period} · {scope.n_weeks} week{scope.n_weeks === 1 ? "" : "s"}</dd>
+            {scope.brand_name && <><dt className="text-muted">Brand</dt><dd>{scope.brand_name}</dd></>}
             <dt className="text-muted">Where</dt><dd>{scope.territory_name}</dd>
             <dt className="text-muted">Investigation</dt><dd>{scope.investigator === "model" ? "the model investigates (comparison arm)" : "the rules investigate; code computes every number"}</dd>
           </dl>
@@ -706,9 +719,9 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
 
 // The Overview workspace (Michael, 2026-11-27): the data to inspect before choosing a use case. It is where the app
 // greets. From a territory it offers a brief (Weekly briefing) or an explanation of the forecast miss (Forecast
-// explanation), each only to a role that can start one; the forecast one only for Cardiovela, the brand the Forecast
-// lane covers. The Director and the Marketer have the item too, with a note on who can grant viewing access.
-function OverviewWorkspace({me, onBrief, onForecast}: {me: Me, onBrief?: (brand: string, territory: string, week: string) => void, onForecast?: (territory: string, week: string) => void}) {
+// explanation), each only to a role that can start one, for every brand (a brand with no forecast loaded says so in
+// the Forecast scope card). The Director and the Marketer have the item too, with a note on who can grant viewing access.
+function OverviewWorkspace({me, onBrief, onForecast}: {me: Me, onBrief?: (brand: string, territory: string, week: string) => void, onForecast?: (brand: string, name: string, territory: string, week: string) => void}) {
   const openable = !!me.lanes.briefing?.actions.includes("overview")
   const [context,setContext] = useState<ReleaseContext | null>(null)
   const [error,setError] = useState<string | null>(null)
@@ -729,13 +742,14 @@ function OverviewWorkspace({me, onBrief, onForecast}: {me: Me, onBrief?: (brand:
       : error ? <Notice tone="error" role="alert">{error}</Notice>
       : context && !context.product_ids.length ? <p className="text-sm text-muted">Your account has no authorized brands. Ask the project owner to assign brand access, then sign out and sign in again.</p>
       : brand ? <><h2 className="sr-only">Overview</h2><Overview key={brand} brand={brand} brands={context?.brands ?? []} onBrand={setBrand} week={week} onWeek={setWeek} weeks={context?.available_weeks ?? []}
-          onBrief={canBrief ? (t,w)=>onBrief!(brand,t,w) : undefined} onForecast={canExplain && brand === "BXA" ? onForecast : undefined}/></>
+          onBrief={canBrief ? (t,w)=>onBrief!(brand,t,w) : undefined} onForecast={canExplain ? (t,w)=>onForecast!(brand, context?.brands.find(b=>b.id===brand)?.name ?? brand, t, w) : undefined}/></>
       : <ListSkeleton/>}
   </div>
 }
 
 // The question the Overview's "Explain the forecast miss" puts in the Forecast form, in the form the reader takes.
-const forecastQuestion = (territory: string, week: string) => `Week of ${labelWeek(week)}, ${labelTerritory(territory)}: How much of the miss does each driver explain?`
+// Cardiovela's wording is unchanged; another brand is named in it, so its run reads right in lists and Recents.
+const forecastQuestion = (brand: string, name: string, territory: string, week: string) => `Week of ${labelWeek(week)}, ${labelTerritory(territory)}: How much of the ${brand === "BXA" ? "" : `${name} `}miss does each driver explain?`
 
 // The sidebar is a narrow rail of icons; a toggle in the header (or Ctrl+B) opens it to full width, and the page
 // re-centres beside it. The choice is remembered in this browser. On phones the same toggle opens a slide-out menu.
@@ -778,21 +792,31 @@ async function loadRecents(me: Me): Promise<RecentRow[]> {
   const all = (await Promise.allSettled(jobs)).flatMap(r => r.status === "fulfilled" ? r.value : [])
   return all.sort((x, y) => y.at.localeCompare(x.at)).slice(0, RECENTS)
 }
-type RecentsProps = {rows: RecentRow[], active: string | null, onOpen: (r: RecentRow) => void, viewAll: {label: string, go: () => void}[]}
+type RecentsProps = {rows: RecentRow[], active: string | null, onOpen: (r: RecentRow) => void, viewAll: {label: string, mark: string, go: () => void}[]}
 // It sits at the foot of the sidebar, above Share feedback and Settings, and folds (Michael, 2026-11-27); this browser
 // keeps the choice. All briefings and All reports sit under the fold, always shown, as muted sidebar rows.
 const RECENTS_OPEN_KEY = "pa-recents-open"
 const readRecentsOpen = () => { try { return window.localStorage.getItem(RECENTS_OPEN_KEY) !== "0" } catch { return true } }
+// The clock in the narrow rail opens the sidebar with Recents unfolded, and the fold's header takes the focus.
+let focusRecentsNext = false
+const recentsWaiting = (r?: RecentsProps) => !!r?.rows.some(x => x.dot)
 function Recents({rows, active, onOpen, viewAll, onAnyClick}: RecentsProps & {onAnyClick?: () => void}) {
   const list = useId()
+  const head = useRef<HTMLButtonElement>(null)
   const [open,setOpen] = useState(readRecentsOpen)
+  useEffect(()=>{ if (focusRecentsNext) { focusRecentsNext = false; head.current?.focus() } }, [])
   const toggle = () => setOpen(o => { try { window.localStorage.setItem(RECENTS_OPEN_KEY, o ? "0" : "1") } catch { /* a convenience only */ } return !o })
   const quiet = "flex w-full items-center gap-2 rounded-lg px-[10px] py-1.5 text-left text-[13px] transition-colors duration-150"
-  const links = viewAll.map(v => <button key={v.label} type="button" onClick={() => { v.go(); onAnyClick?.() }} className={`${quiet} text-muted hover:bg-paper hover:text-ink`}>
-    <span className="flex-1">{v.label}</span><Icon name="chevronRight" className="h-3.5 w-3.5 shrink-0"/></button>)
+  // All briefings and All reports: an icon each, like the Recents clock and Share feedback, so the three line up
+  const links = viewAll.map(v => <button key={v.label} type="button" onClick={() => { v.go(); onAnyClick?.() }} className="group flex w-full items-center gap-3 rounded-lg px-[10px] py-2 text-left text-xs text-muted transition-colors duration-150 hover:bg-paper hover:text-ink">
+    <DocIcon label={v.mark} className="h-5 w-5 shrink-0 group-hover:text-primaryink"/><span className="flex-1">{v.label}</span><Icon name="chevronRight" className="h-3.5 w-3.5 shrink-0"/></button>)
+  // folded, the clock carries the dot of a row that waits on this person, as it does in the rail
+  const waiting = !open && rows.some(r => r.dot)
   return <>{!!rows.length && <section aria-label="Recents" className="pa-fade">
-    <h2><button type="button" aria-expanded={open} aria-controls={list} onClick={toggle} className="flex w-full items-center justify-between gap-2 rounded-lg px-[10px] py-1.5 text-xs font-medium text-muted transition-colors duration-150 hover:bg-paper hover:text-ink">
-      Recents<Icon name="chevronRight" className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? "rotate-90" : ""}`}/></button></h2>
+    <h2><button ref={head} type="button" aria-expanded={open} aria-controls={list} onClick={toggle} className="group flex w-full items-center gap-3 rounded-lg px-[10px] py-2 text-xs font-medium text-muted transition-colors duration-150 hover:bg-paper hover:text-ink">
+      <span className="relative shrink-0"><Icon name="clock" className="h-5 w-5 group-hover:text-primaryink"/>{waiting && <span aria-hidden="true" className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary"/>}</span>
+      <span className="flex-1 text-left">Recents{waiting && <span className="sr-only">, something waits on you</span>}</span>
+      <Icon name="chevronRight" className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${open ? "rotate-90" : ""}`}/></button></h2>
     <div id={list} className="pa-expand" data-open={open || undefined} inert={!open}><div>
     <ul className="max-h-[38vh] space-y-0.5 overflow-y-auto">{rows.map(r => <li key={r.key}><button type="button" aria-current={active === r.key ? "page" : undefined} data-tip={r.tip}
       onClick={() => { onOpen(r); onAnyClick?.() }}
@@ -806,7 +830,7 @@ function Recents({rows, active, onOpen, viewAll, onAnyClick}: RecentsProps & {on
   {!!links.length && <div className="pa-fade">{links}</div>}</>
 }
 
-function SideNav({me, expanded, overview, forecast, telemetry, settings, briefingBusy, forecastBusy, onOverview, onBriefing, onForecast, onTelemetry, onSettings, onAnyClick, recents}: {me: Me, expanded: boolean, overview: boolean, forecast: boolean, telemetry: boolean, settings: boolean, briefingBusy: boolean, forecastBusy: boolean, onOverview?: () => void, onBriefing?: () => void, onForecast: () => void, onTelemetry: () => void, onSettings: () => void, onAnyClick?: () => void, recents?: RecentsProps}) {
+function SideNav({me, expanded, overview, forecast, telemetry, settings, briefingBusy, forecastBusy, onOverview, onBriefing, onForecast, onTelemetry, onSettings, onAnyClick, recents, onRecents}: {me: Me, expanded: boolean, overview: boolean, forecast: boolean, telemetry: boolean, settings: boolean, briefingBusy: boolean, forecastBusy: boolean, onOverview?: () => void, onBriefing?: () => void, onForecast: () => void, onTelemetry: () => void, onSettings: () => void, onAnyClick?: () => void, recents?: RecentsProps, onRecents?: () => void}) {
   const row = (active: boolean) => `group flex w-full items-center gap-3 rounded-lg px-[10px] py-2.5 text-left text-sm transition-colors duration-150 ${active ? "bg-primarybg font-semibold text-ink" : "text-muted hover:bg-paper hover:text-ink"}`
   const label = (text: string) => <span className={expanded ? "truncate whitespace-nowrap pa-fade" : "sr-only"}>{text}</span>
   // A run still going shows a small dot (on the icon in the rail, at the row's end when open); the words are for screen readers.
@@ -829,11 +853,23 @@ function SideNav({me, expanded, overview, forecast, telemetry, settings, briefin
       {me.lanes.forecast?.available && item("trend", "Forecast explanation", !overview && forecast && !telemetry && !settings, onForecast, forecastBusy, news.has("forecast"))}
       {me.evaluation && item("clipboard", "Evaluation", telemetry, onTelemetry)}
     </nav>
+    {/* The foot has two groups, each under a hairline (Michael, 2026-12-02): the person's own work (Recents, All
+        briefings, All reports), then the platform (Share feedback, Settings, at the bottom in every form of the sidebar). */}
     <div className="mt-auto shrink-0 space-y-2 px-3 pb-4 pt-4">
-      {expanded && recents && <Recents {...recents} onAnyClick={onAnyClick}/>}
-      <ShareFeedbackLink expanded={expanded} onOpen={onAnyClick}/>
-      {/* Settings sits at the bottom of the rail, below the workspaces: the same row in the narrow rail, the open sidebar and the phone drawer */}
-      <div className="border-t border-rule pt-2">{item("gear", "Settings", settings, onSettings)}</div>
+      {recents && (recents.rows.length > 0 || recents.viewAll.length > 0) && <div className="border-t border-rule pt-2">{expanded
+        ? <Recents {...recents} onAnyClick={onAnyClick}/>
+        : <div className="space-y-1">
+          {onRecents && recents.rows.length > 0 && <button className={row(false)} title={recentsWaiting(recents) ? "Recents · something waits on you" : "Recents"} onClick={()=>{ focusRecentsNext = true; onRecents() }}>
+            <span className="relative shrink-0"><Icon name="clock" className="h-5 w-5 shrink-0 transition-colors group-hover:text-primaryink"/>{recentsWaiting(recents) && dot("absolute -right-1 -top-1", false)}</span>
+            <span className="sr-only">Recents{recentsWaiting(recents) ? ", something waits on you" : ""}: open the sidebar</span></button>}
+          {/* in the rail, All briefings and All reports go straight to their lists, like the workspace icons */}
+          {recents.viewAll.map(v => <button key={v.label} className={row(false)} title={v.label} onClick={()=>{ v.go(); onAnyClick?.() }}>
+            <DocIcon label={v.mark} className="h-5 w-5 shrink-0 transition-colors group-hover:text-primaryink"/><span className="sr-only">{v.label}</span></button>)}
+        </div>}</div>}
+      <div className="space-y-1 border-t border-rule pt-2">
+        <ShareFeedbackLink expanded={expanded} onOpen={onAnyClick}/>
+        {item("gear", "Settings", settings, onSettings)}
+      </div>
     </div>
   </div>
 }
@@ -855,7 +891,7 @@ function Shell({me, onBriefingHome, onBriefFromOverview, children, startInForeca
   const startInOverview = !!me.lanes.briefing?.actions.includes("overview") && !startInForecast
   const [overview,setOverview] = useState(startInOverview)
   const [overviewVisited,setOverviewVisited] = useState(startInOverview)
-  const [forecastAsk,setForecastAsk] = useState<{question: string, n: number} | null>(null)
+  const [forecastAsk,setForecastAsk] = useState<{question: string, brand?: string, n: number} | null>(null)
   const [forecast,setForecast] = useState(startInForecast)
   const [forecastVisited,setForecastVisited] = useState(startInForecast)  // once opened, the workspace stays mounted so a running investigation survives lane switches
   const [forecastBusy,setForecastBusy] = useState(false)
@@ -866,6 +902,8 @@ function Shell({me, onBriefingHome, onBriefFromOverview, children, startInForeca
   const [open,setOpen] = useState(readOpen)
   const toggle = () => setOpen(o => { try { window.localStorage.setItem(OPEN_KEY, o ? "0" : "1") } catch { /* a convenience only */ } return !o })
   const toggleNav = () => { if (window.matchMedia("(min-width: 768px)").matches) toggle(); else setMobileNav(true) }
+  // The rail's clock: the sidebar opens (and stays open) with Recents unfolded
+  const openRecents = () => { try { window.localStorage.setItem(OPEN_KEY, "1"); window.localStorage.setItem(RECENTS_OPEN_KEY, "1") } catch { /* a convenience only */ } setOpen(true) }
   useEffect(()=>{
     const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggleNav() } }
     window.addEventListener("keydown", key)
@@ -878,9 +916,9 @@ function Shell({me, onBriefingHome, onBriefFromOverview, children, startInForeca
   // From a territory on the Overview: the New briefing form filled in, or the Forecast form with its question read.
   const briefFromOverview = onBriefFromOverview ? (brand: string, territory: string, week: string) => pageChange(() => {
     setOverview(false); setForecast(false); onBriefFromOverview(brand, territory, week) }) : undefined
-  const forecastFromOverview = (territory: string, week: string) => pageChange(() => {
+  const forecastFromOverview = (brand: string, name: string, territory: string, week: string) => pageChange(() => {
     setOverview(false); setForecast(true); setForecastVisited(true); setForecastSection("workbench")
-    setForecastAsk(a => ({question: forecastQuestion(territory, week), n: (a?.n ?? 0) + 1})) })
+    setForecastAsk(a => ({question: forecastQuestion(brand, name, territory, week), brand, n: (a?.n ?? 0) + 1})) })
   // Recents (see loadRecents): reloaded when a run starts or ends, when what is open changes, on a move between
   // workspaces and when the window regains focus, so a brief sent or signed off moves up the list.
   const [recentRows,setRecentRows] = useState<RecentRow[]>([])
@@ -902,8 +940,8 @@ function Shell({me, onBriefingHome, onBriefFromOverview, children, startInForeca
     else toForecast({kind: r.kind, id: r.id}, r.kind === "run" ? "workbench" : "reports")
   }
   const viewAll = [
-    ...(onBriefingList && me.lanes.briefing ? [{label: "All briefings", go: () => pageChange(() => { setTelemetry(false); setSettings(false); setOverview(false); setForecast(false); onBriefingList() })}] : []),
-    ...(me.lanes.forecast?.available ? [{label: "All reports", go: () => toForecast({kind: "list", id: ""}, "reports")}] : []),
+    ...(onBriefingList && me.lanes.briefing ? [{label: "All briefings", mark: "WB", go: () => pageChange(() => { setTelemetry(false); setSettings(false); setOverview(false); setForecast(false); onBriefingList() })}] : []),
+    ...(me.lanes.forecast?.available ? [{label: "All reports", mark: "FE", go: () => toForecast({kind: "list", id: ""}, "reports")}] : []),
   ]
   const recentsActive = telemetry || settings || overview ? null : forecast ? forecastShowing : showing
   const recents: RecentsProps = {rows: recentRows, active: recentsActive, onOpen: openRecent, viewAll}
@@ -918,7 +956,7 @@ function Shell({me, onBriefingHome, onBriefFromOverview, children, startInForeca
   return <ActiveWorkspace.Provider value={telemetry || settings || overview ? "evaluation" : forecast ? "forecast" : "briefing"}><SignedInName.Provider value={me.name}><FeedbackProvider where={forecast ? "forecast" : "briefing"}><div className={`flex h-dvh overflow-hidden text-ink max-md:[--shift:0px] ${open ? "[--shift:0px]" : "[--shift:64px]"}`}>
     <a href="#main-content" onClick={e=>{ e.preventDefault(); content.current?.focus() }} className="sr-only rounded-lg bg-primary text-sm font-semibold text-onprimary focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:px-4 focus:py-2">Skip to content</a>
     <aside aria-label="Sidebar" className={`hidden shrink-0 overflow-hidden border-r border-rule bg-rail transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] md:block ${open ? "w-[248px]" : "w-16"}`}>
-      <SideNav me={me} expanded={open} overview={overview} forecast={forecast} telemetry={telemetry} settings={settings} briefingBusy={briefingBusy} forecastBusy={forecastBusy} onOverview={goOverview} onBriefing={goBriefing} onForecast={goForecast} onTelemetry={goTelemetry} onSettings={goSettings} recents={recents}/>
+      <SideNav me={me} expanded={open} overview={overview} forecast={forecast} telemetry={telemetry} settings={settings} briefingBusy={briefingBusy} forecastBusy={forecastBusy} onOverview={goOverview} onBriefing={goBriefing} onForecast={goForecast} onTelemetry={goTelemetry} onSettings={goSettings} recents={recents} onRecents={openRecents}/>
     </aside>
     {mobileNav && <MobileNav onClose={()=>setMobileNav(false)}><SideNav me={me} expanded overview={overview} forecast={forecast} telemetry={telemetry} settings={settings} briefingBusy={briefingBusy} forecastBusy={forecastBusy} onOverview={goOverview} onBriefing={goBriefing} onForecast={goForecast} onTelemetry={goTelemetry} onSettings={goSettings} onAnyClick={()=>setMobileNav(false)} recents={recents}/></MobileNav>}
     <main className="relative flex min-w-0 flex-1 flex-col">
@@ -978,7 +1016,7 @@ function SummaryCard({brief, preview=false}: {brief: LeadershipBrief, preview?: 
       <p className="mt-1.5 text-sm text-muted">{brief.brand_id} · data version {brief.data_version ?? "unavailable"}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {brief.review_status==="signed_off" ? <span className={`${TAG} border-ok text-ok`}><Icon name="check" className="h-3.5 w-3.5"/>Signed off · {labelTime(brief.reviewed_at)}</span> : <span className={`${TAG} border-edge text-ink`}>{REVIEW_CHIP[brief.review_status][1]}</span>}
-        {brief.abstained && <Flag>Unresolved findings</Flag>}
+        {brief.abstained && <LowConfidence briefId={brief.brief_id} sections={brief.sections}/>}
         {!brief.sections?.length && <span className={`${TAG} border-edge text-muted`} title="Saved before the memo layout, so it appears as plain text.">Earlier format</span>}
       </div>
       {brief.process_summary && <p className="mt-3 text-xs text-muted">{processLine(brief.process_summary, brief.reviewed_at)}</p>}
@@ -1247,6 +1285,7 @@ function YourBriefings({onOpen, running}: {onOpen: (id: string, from?: Element |
 
 // brief-002 US8: the code triage plan, reviewed by the analyst before stage 4 runs.
 const QUESTIONS = [["decision","Decision"],["population","Population"],["granularity","Granularity"],["time","Time"]] as const
+const LOW_CONFIDENCE_FLAG = "The manager marked its plan low-confidence."  // plan.py's flag line; the Confidence line says it better
 
 function TriageReview({plan, busy, onApprove}: {plan: TriagePlan, busy: boolean, onApprove: (d: TriageDecision) => void}) {
   const proposed = plan.stories.filter(c=>c.proposed==="investigate").map(c=>c.id)
@@ -1268,13 +1307,21 @@ function TriageReview({plan, busy, onApprove}: {plan: TriagePlan, busy: boolean,
       <h2 className="mt-3 text-lg font-semibold">What should this brief investigate?</h2>
       <p className="mt-1 text-sm text-muted">Code screened every territory and proposes the stories below, ranked by impact. Keep, drop or reorder them; investigation runs only on what you approve, in your order.</p>
       <details className="mt-4 rounded-xl bg-paper p-4 text-sm"><summary className="cursor-pointer font-medium">What stages 1 to 3 found (data health, restatements, KPIs)</summary><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-[13px] leading-relaxed text-ink">{plan.context}</pre></details>
-      {plan.engine==="agent" && plan.state==="TRIAGE_REVIEW" && (() => { const detail = <>
-        {plan.flags?.map((f,i)=><p key={i} className="mt-1">{f}</p>)}
+      {plan.engine==="agent" && plan.state==="TRIAGE_REVIEW" && (() => {
+        // Confidence is the manager's own rating of its triage plan (manager_triage.md); explain it rather than echo
+        // plan.py's bare flag line (Michael, 2026-11-29). It is not a story's confidence, which code sets later.
+        const low = plan.manager_confidence === "low"
+        const detail = <>
+        {plan.manager_confidence && <p className="mt-1"><span className="font-medium">Confidence: {low ? "low" : "high"}.</span> {low
+          ? "The manager's own rating of this plan (which stories to keep, their order, which drivers to test first), not of any figure. Low means it is unsure the plan is right, for example when two stories may share one cause or the question asks about a story it would drop. Nothing runs until you approve, and code checks every call either way."
+          : "The manager's own rating of this plan (which stories to keep, their order, which drivers to test first), not of any figure."}</p>}
+        {plan.flags?.filter(f=>f!==LOW_CONFIDENCE_FLAG).map((f,i)=><p key={i} className="mt-1">{f}</p>)}
         {plan.corrections?.map((f,i)=><p key={`c${i}`} className="mt-1"><span className="font-medium">Rule applied by code:</span> {f}</p>)}
         {plan.manager_note && <p className="mt-1">Manager's note: {plan.manager_note}</p>}
+        {low && <p className="mt-1 text-muted">Each story's own confidence (High, Medium or Low) comes later, from code's driver checks.</p>}
       </>
         return plan.flagged
-          ? <Notice tone="warn" className="mt-4" title={<>The manager's plan is flagged for your review<span className="font-normal text-ink"> · agent ({modelName(plan.model)})</span></>}>{detail}</Notice>
+          ? <Notice tone="warn" className="mt-4" title={<>Check the manager's plan before you approve<span className="font-normal text-ink"> · agent ({modelName(plan.model)})</span></>}>{detail}</Notice>
           : <div className="mt-4 rounded-xl border border-rule bg-paper p-4 text-sm text-ink"><p className="font-medium">The manager kept code's plan<span className="font-normal"> · agent ({modelName(plan.model)})</span></p>{detail}</div> })()}
     </div>
     {plan.state==="OUT_OF_SCOPE" ? <Notice tone="warn" title="The data cannot answer this question as asked." className="px-6 py-5"><p className="mt-1">{plan.scope}</p><p className="mt-2">The brief will state this and give the scripted brief for the week. No investigation runs.</p></Notice> :
@@ -1369,7 +1416,7 @@ function AnalystBrief({result, onChange, onAsk, openEvidence, stepsFolded = true
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-muted"><span>{result.engine==="agent" ? "Agent team · experimental" : "Scripted"}</span><ClassLabel tab="briefing.view.analyst"/></div>
         <h2 className="mt-2 w-fit text-2xl" style={{viewTransitionName: BRIEF_TITLE}}>{labelTerritory(result.territory_id)} · {result.question.startsWith("Promotion review in ") ? "Promotion review" : result.week_end && result.week_end > result.week_start ? `weeks ${labelWeek(result.week_start)} to ${labelWeek(result.week_end)}` : `week of ${labelWeek(result.week_start)}`}</h2>
         <p className="mt-1.5 text-sm text-muted">{result.brand_id}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2"><span key={result.review_status} className={`${REVIEW_CHIP[result.review_status][0]} inline-flex items-center gap-1 ${statusMoment ? "pa-pop" : ""}`}>{result.review_status==="signed_off" && <svg viewBox="0 0 24 24" className={`${statusMoment ? "pa-draw" : ""} h-3.5 w-3.5`} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>}{REVIEW_CHIP[result.review_status][1]}</span>{result.abstained && <Flag>Unresolved findings</Flag>}</div>
+        <div className="mt-3 flex flex-wrap items-center gap-2"><span key={result.review_status} className={`${REVIEW_CHIP[result.review_status][0]} inline-flex items-center gap-1 ${statusMoment ? "pa-pop" : ""}`}>{result.review_status==="signed_off" && <svg viewBox="0 0 24 24" className={`${statusMoment ? "pa-draw" : ""} h-3.5 w-3.5`} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>}{REVIEW_CHIP[result.review_status][1]}</span>{result.abstained && <LowConfidence briefId={result.brief_id} sections={result.sections}/>}</div>
       </div>
       <div className="px-6 py-6">{result.sections?.length ? <Memo sections={result.sections} briefId={result.brief_id} claims={result.claims} evidence={result.evidence} onOpen={setEvidenceId} onAsk={onAsk} definition={result.definition} labelWeek={labelWeek}/> : <div className="max-w-[68ch] whitespace-pre-wrap break-words font-sans text-[16px] leading-[1.65] text-ink"><CitedText result={result} onOpen={setEvidenceId}/></div>}
         <p className="mt-4 text-[11px] text-muted">Each underlined number is a claim: click it, or its source number, to open the query and record behind it.</p></div>

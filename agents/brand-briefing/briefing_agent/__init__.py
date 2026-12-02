@@ -114,9 +114,12 @@ async def _triage(question: str, spec: str, log: RunLog, comparison: Comparison 
     await trace.note(log, "Screen territories", summary=trace.screened(code_plan))
     if code_plan["state"] != "TRIAGE_REVIEW":
         return dict(planmod.apply(code_plan, '{"order": []}', question), model=spec)
+    # The scope prefix ("Week of D in Pacific") is where code reads the territory a card says "the question asks
+    # about"; without it the manager could not see that territory and marked such plans low-confidence (2026-11-29).
+    prefix, sep, text = question.partition(":")
     prompt = (HERE / cfg["prompts"]["manager_triage"]).read_text(encoding="utf-8").format(
-        question=question.split(":", 1)[-1].strip(), cards=planmod.cards_text(code_plan), definition=_definition_text(code_plan),
-        brand=brand_id)
+        question=(text if sep else prefix).strip(), scope=prefix.strip() if sep else "(none given)",
+        cards=planmod.cards_text(code_plan), definition=_definition_text(code_plan), brand=brand_id)
     with span("4_triage_manager", inputs={"cards": planmod.cards_text(code_plan)}) as sp:
         reply = await _ask(spec, prompt, log, "manager_triage")
         plan = planmod.apply(code_plan, reply, question)

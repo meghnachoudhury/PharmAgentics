@@ -9,6 +9,7 @@ Every gcloud call passes --project, so the global gcloud config is never changed
   uv run python deploy/gcp.py feedback --project ID                        # download UAT feedback, print the report, write feedback/class-demo-feedback.xlsx
   uv run python deploy/gcp.py telemetry --project ID [--store DB ...]     # golden-set scores from local MLflow -> the app
   uv run python deploy/gcp.py uat      --project ID                        # live use from the bucket -> local MLflow
+  uv run python deploy/gcp.py mirror   --project ID                        # the live site's saved state -> local/state-live (read-only)
   uv run python deploy/gcp.py status   --project ID
   uv run python deploy/gcp.py rollback --project ID [--service app|keycloak]
   uv run python deploy/gcp.py team     --project ID [--member EMAIL ...] [--viewer EMAIL ...] [--remove EMAIL ...]   # owner only
@@ -317,6 +318,76 @@ def uat(c: Ctx) -> None:
     subprocess.run([sys.executable, "-m", "eval", "import-uat", "--state-dir", str(dest)], cwd=ROOT, check=True)
 
 
+DEV_LOGIN = {"briefing-analyst": "dev-analyst", "briefing-insights": "dev-insights", "briefing-director": "dev-director",
+             "briefing-marketer": "dev-marketer", "forecast-analyst": "dev-forecast-analyst", "forecast-manager": "dev-forecast-manager"}
+
+
+def mirror(c: Ctx) -> Path:
+    """Copy the live app's saved state (briefs, Forecast runs and reports, threads, feedback, events, jobs, scores) into
+    local/state-live, one way: the bucket is only read. Run the local app with PHARMAGENTICS_AUTH=dev and
+    PHARMAGENTICS_STATE_DIR=local/state-live to see what the live site shows. Rerun for fresh data; it replaces the folder."""
+    dest = ROOT / "local" / "state-live"
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    c.gc("storage", "rsync", "--recursive", f"gs://{c.bucket}", str(dest))
+    moved = remap_owners(dest)
+    print(f"{dest}: {sum(1 for _ in dest.rglob('*.json'))} documents, {moved} live owners moved to dev logins.")
+    return dest
+
+
+def remap_owners(folder: Path) -> int:
+    """Hand each live owner's records to the dev login of the same role, since "Your briefings", "Your reports" and Recents
+    list a login's own records by pseudonym and a dev login hashes differently from a Keycloak user. The test login
+    (events marked `test`) goes to dev-tester; an owner with no event goes by what it made."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from pharmagentics.api.rbac import pseudonym
+
+    roles: dict[str, dict[str, int]] = {}
+    tester: set[str] = set()
+    for f in (folder / "events").rglob("*.json"):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if user := e.get("user"):
+            if e.get("test"):
+                tester.add(user)
+            roles.setdefault(user, {}).setdefault(e.get("role"), 0)
+            roles[user][e.get("role")] += 1
+
+    def login(user: str, made_in: str) -> str:
+        if user in tester:
+            return "dev-tester"
+        if user in roles and (role := max(roles[user], key=roles[user].get)) in DEV_LOGIN:
+            return DEV_LOGIN[role]
+        return "dev-forecast-analyst" if made_in.startswith("forecast") else "dev-analyst"
+
+    def is_owner(v: object) -> bool:
+        return isinstance(v, str) and len(v) == 14 and v.startswith("u-")
+
+    docs = {f: json.loads(f.read_text(encoding="utf-8")) for f in folder.rglob("*.json")}
+    found: dict[str, str] = {}
+    def collect(x: object, made_in: str) -> None:
+        if isinstance(x, dict):
+            for v in x.values():
+                collect(v, made_in)
+        elif isinstance(x, list):
+            for v in x:
+                collect(v, made_in)
+        elif is_owner(x) and x not in found:
+            found[x] = login(x, made_in)
+    for f, d in sorted(docs.items(), key=lambda kv: kv[0].relative_to(folder).parts[0] != "events"):
+        collect(d, f.relative_to(folder).parts[0])
+    new = {u: pseudonym(name) for u, name in found.items()}
+
+    def swap(x: object) -> object:
+        if isinstance(x, dict):
+            return {k: swap(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [swap(v) for v in x]
+        return new.get(x, x) if is_owner(x) else x
+    for f, d in docs.items():
+        f.write_text(json.dumps(swap(d), indent=1, default=str), encoding="utf-8")
+    return len(new)
+
+
 def cloud_env(c: Ctx) -> list[str]:
     """Environment that tells the app how to start the cloud agent host; empty until that job exists."""
     if not c.ok("run", "jobs", "describe", AGENT_JOB, f"--region={c.region}"):
@@ -498,7 +569,7 @@ def env_pull(c: Ctx, force: bool) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["setup", "keycloak", "app", "agent", "feedback", "telemetry", "uat", "status", "rollback", "github-vars",
+    p.add_argument("command", choices=["setup", "keycloak", "app", "agent", "feedback", "telemetry", "uat", "mirror", "status", "rollback", "github-vars",
                                        "team", "env-push", "env-pull", "anthropic-key"])
     p.add_argument("--project", required=True)
     p.add_argument("--account", help="gcloud account to use (e.g. mwc2150@columbia.edu); the active account is not changed")
@@ -531,6 +602,8 @@ def main() -> None:
         telemetry(c, a.store)
     elif a.command == "uat":
         uat(c)
+    elif a.command == "mirror":
+        mirror(c)
     elif a.command == "status":
         status(c)
     elif a.command == "rollback":

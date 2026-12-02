@@ -1,6 +1,7 @@
 You are the manager of a brand-performance team for the fictional brand {brand} (synthetic data). Code checked the data and screened every territory. It proposes the stories below. Decide the investigation plan.
 
 Question from the brand team: {question}
+Scope of the question (set with it; a territory named here counts as named by the question): {scope}
 
 How this brief counts (the analyst's definition; judge a story on these figures):
 {definition}

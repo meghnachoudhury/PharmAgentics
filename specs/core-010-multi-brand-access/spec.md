@@ -33,12 +33,14 @@ Two analysts with the same persona but different grants prove per-user authoriza
 - Lists exclude ungranted saved records. Direct reads, reviews, threads/shared links and votes return 404 without response text or writes. Lookup uses the stored brand, never a caller's override.
 - Agent jobs require brand support, requester ownership and matching scope when referencing triage jobs. Result admission checks its brand; polling cannot expose another user's or an ungranted brand's job.
 - BXA Forecast routes and feedback require a BXA grant. Feedback Review proposals carry/resolve brand and require the tester's corresponding grant.
+- **2026-12-02:** a Forecast question may name its brand (`ForecastAsk.brand_id`; none is Cardiovela), and the account must hold that brand's grant (403 otherwise). For a brand with no forecast-versus-actual series (today Lipidara), the scope card says so and the run finishes at once with that sentence, no figure, stored under its own brand; Cardiovela's wording, run ids and engine path are unchanged. Tests: `tests/test_forecast_brand_access.py::test_the_overview_fills_a_lipidara_forecast_question_like_cardiovelas_and_the_run_says_there_is_no_forecast`, `::test_a_lipidara_forecast_question_needs_the_lipidara_grant`.
 
 ### US3 — A consistent authorized UI
 
 - Brand choices and engine capabilities come from the API. Labels use Cardiovela (BXA) and Lipidara (BXC).
 - Switching brand clears the previous plan, report, error, follow-up context and evidence drawer. Late responses cannot restore the previous brand's state.
 - Overview, approved rows, analyst reports and leadership summaries identify their brand. Switching to BXC selects Scripted; switching back preserves BXA engine availability.
+- **2026-12-02:** the Overview offers "Explain the forecast miss" on every brand; it fills the Forecast form the same way for each, naming a brand other than Cardiovela in the question, and the scope card shows a Brand row.
 
 ## Verification and rollout
 

@@ -66,9 +66,9 @@ function Actor({ a, promptsShown, at }: { a: AgentCard, promptsShown: boolean, a
 function Comparison({ c }: { c: AgentComparison }) {
   if (!c.available) return <div className={`${PANEL} p-5 text-sm text-muted`}>{c.note}</div>
   const groups = [...new Set(c.rows.map(r => r.group))]
-  // The figures spin in, row by row, when the table is seen (as a brief's tables do).
-  const spin = (r: CompareRow, v: number | null, at: number) => { const s = show(r, v); return s === "—" ? s : <RollIn key={s} text={s} delay={120 + at * 45}/> }
-  return <InView className={`${PANEL} relative overflow-x-auto`}>
+  // The figures spin in as their row is seen (as a brief's tables do).
+  const spin = (r: CompareRow, v: number | null) => <RollIn text={show(r, v)}/>
+  return <div className={`${PANEL} relative overflow-x-auto`}>
     <table className="w-full min-w-[30rem] text-sm">
       <caption className="sr-only">Scripted engine against agent team on the same golden questions</caption>
       <thead><tr className="border-b border-rule text-left text-xs text-muted">
@@ -78,15 +78,15 @@ function Comparison({ c }: { c: AgentComparison }) {
       </tr></thead>
       <tbody>{groups.map(g => <Fragment key={g}>
         <tr className="border-b border-rule bg-paper/50"><th colSpan={3} scope="colgroup" className="px-5 py-1.5 text-left text-xs font-medium uppercase tracking-[0.06em] text-muted">{g}</th></tr>
-        {c.rows.filter(r => r.group === g).map((r, at) => <tr key={r.label} className="border-b border-rule last:border-0">
+        {c.rows.filter(r => r.group === g).map(r => <tr key={r.label} className="border-b border-rule last:border-0">
           <th scope="row" className="px-5 py-2 text-left font-normal">{r.label}{r.note && <span className="block text-xs text-muted">{r.note}</span>}</th>
-          <td className="px-3 py-2 text-right tabular-nums">{spin(r, r.scripted, at)}</td>
-          <td className="px-5 py-2 text-right tabular-nums">{spin(r, r.agent, at)}</td>
+          <td className="px-3 py-2 text-right tabular-nums">{spin(r, r.scripted)}</td>
+          <td className="px-5 py-2 text-right tabular-nums">{spin(r, r.agent)}</td>
         </tr>)}
       </Fragment>)}</tbody>
     </table>
     <p className="border-t border-rule px-5 py-3 text-xs text-muted">{c.note} The full scores are on the Evaluation page.</p>
-  </InView>
+  </div>
 }
 
 function modelLine(m: AgentsInfo["model"]) {

@@ -1,7 +1,7 @@
 // The questionnaire responses on the Evaluation page: read-only, for the tester admin. The rows carry the
 // pseudonymous participant ID and the role name, never a name or an email; the server answers 403 to anyone else.
 import { useEffect, useState } from "react"
-import { Notice } from "./agent/primitives"
+import { Notice, RollIn } from "./agent/primitives"
 import { getSurveyResponses, type SurveyResponses } from "./agent/feedbackApi"
 
 const PANEL = "pa-panel rounded-xl border border-rule bg-sheet"
@@ -35,8 +35,8 @@ export function FeedbackResponses() {
           </tr></thead>
           <tbody>{r.rows.map(row => <tr key={row.user} className="border-t border-rule align-top">
             <td className="whitespace-nowrap px-4 py-2 tabular-nums">{stamp(row.ts)}</td><td className="whitespace-nowrap pr-4 py-2">{row.role}</td>
-            <td className="pr-4 py-2 tabular-nums">{cell(row.answers.umux_needs)}</td><td className="pr-4 py-2 tabular-nums">{cell(row.answers.umux_easy)}</td>
-            <td className="pr-4 py-2 tabular-nums">{cell(row.answers.t_trace)}</td><td className="pr-4 py-2 tabular-nums">{cell(row.answers.o_nps)}</td>
+            <td className="pr-4 py-2 tabular-nums"><RollIn text={cell(row.answers.umux_needs)}/></td><td className="pr-4 py-2 tabular-nums"><RollIn text={cell(row.answers.umux_easy)}/></td>
+            <td className="pr-4 py-2 tabular-nums"><RollIn text={cell(row.answers.t_trace)}/></td><td className="pr-4 py-2 tabular-nums"><RollIn text={cell(row.answers.o_nps)}/></td>
             <td className="min-w-64 pr-4 py-2">{text(row.answers.o_change)}</td>
           </tr>)}</tbody>
         </table>

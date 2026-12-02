@@ -2,7 +2,7 @@
 // nothing here computes a number. Charts are plain SVG drawn from the points the server returns.
 import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react"
 import { DefinitionWords } from "./BriefDefinition"
-import { InView, RollIn, longDates } from "./agent/primitives"
+import { RollIn, isFigure, longDates } from "./agent/primitives"
 import { fmtShortDay } from "./userSettings"
 import { BudgetNote, PromotionPanel } from "./Promotion"
 import { useDrawOnView } from "./motion"
@@ -11,11 +11,12 @@ import type { BriefDefinition, ChartPoint, ChartSpec, Claim, DataTable, Evidence
 const COLORS = ["var(--color-primary)", "var(--color-human)"]
 const PANEL_COLOR = "var(--color-amber)"
 
-// `roll`: the cited figures roll in (a headline number tile), `roll` ms after the brief opens.
-function Cited({text, spans, claims, onOpen, roll}: {text: string, spans?: Span[], claims?: Claim[], onOpen?: (evidenceId: string) => void, roll?: number}) {
+// `roll`: the cited figures roll in (RollIn) when they scroll into view: headline tiles and table cells alike.
+function Cited({text, spans, claims, onOpen, roll}: {text: string, spans?: Span[], claims?: Claim[], onOpen?: (evidenceId: string) => void, roll?: boolean}) {
   const sorted = [...(spans ?? [])].sort((a, b) => a.start - b.start)
+  const figure = (value: string) => <RollIn key={value} text={value}/>
   // `roll` without citations to link (the leader view): the figure still spins, as text
-  if (!sorted.length || !claims || !onOpen) return roll !== undefined && /\d/.test(text) ? <RollIn key={text} text={text} delay={roll}/> : <>{longDates(text)}</>
+  if (!sorted.length || !claims || !onOpen) return roll && /\d/.test(text) ? figure(text) : <>{longDates(text)}</>
   const parts: ReactNode[] = []
   let pos = 0
   sorted.forEach((sp, i) => {
@@ -24,7 +25,7 @@ function Cited({text, spans, claims, onOpen, roll}: {text: string, spans?: Span[
     parts.push(longDates(text.slice(pos, sp.start)))
     parts.push(<button key={i} type="button" onClick={() => onOpen(claim.evidence_id)} title={`Source ${claim.evidence_id}: open the query behind ${claim.value}`}
       aria-label={`${claim.value}, evidence ${claim.evidence_id.replace(/^e/, "")}`}
-      className="pa-cite rounded-sm font-medium underline decoration-primaryink/40 decoration-dotted underline-offset-4 hover:bg-primarybg focus-visible:bg-primarybg">{roll === undefined ? claim.value : <RollIn key={claim.value} text={claim.value} delay={roll}/>}<span className="sr-only"> </span><sup aria-hidden="true" className="pa-fn ml-px select-none font-mono text-[10px] font-normal text-primaryink">{claim.evidence_id.replace(/^e/, "")}</sup></button>)
+      className="pa-cite rounded-sm font-medium underline decoration-primaryink/40 decoration-dotted underline-offset-4 hover:bg-primarybg focus-visible:bg-primarybg">{roll ? figure(claim.value) : claim.value}<span className="sr-only"> </span><sup aria-hidden="true" className="pa-fn ml-px select-none font-mono text-[10px] font-normal text-primaryink">{claim.evidence_id.replace(/^e/, "")}</sup></button>)
     pos = sp.end
   })
   parts.push(longDates(text.slice(pos)))
@@ -150,10 +151,10 @@ function TableView({table, name}: {table: DataTable, name: string}) {
       </span>
     </div>
     {sql && !perRow && <pre className="overflow-x-auto whitespace-pre-wrap break-all border-b border-rule bg-paper p-3 font-mono text-xs leading-relaxed">{table.query}</pre>}
-    <div className="max-h-64 overflow-auto" tabIndex={0} role="region" aria-label={`Data table ${table.evidence_id}`}>
+    <div className="max-h-64 overflow-auto" tabIndex={0} role="region" data-roll-box aria-label={`Data table ${table.evidence_id}`}>
       <table className="w-full text-left font-sans text-xs tabular-nums">
         <thead className="sticky top-0 bg-sheet text-muted"><tr>{shown.map(j => <th key={j} className="px-3 py-2 font-medium">{table.columns[j]}</th>)}</tr></thead>
-        <tbody>{table.rows.map((r, i) => <tr key={i} className="border-t border-rule align-top">{shown.map(j => <td key={j} className={`px-3 py-1.5 ${table.columns[j] === "query" ? "whitespace-pre-wrap break-all font-mono text-[11px] text-muted" : ""}`}>{r[j] === null ? "" : String(r[j])}</td>)}</tr>)}</tbody>
+        <tbody>{table.rows.map((r, i) => <tr key={i} className="border-t border-rule align-top">{shown.map(j => <td key={j} className={`px-3 py-1.5 ${table.columns[j] === "query" ? "whitespace-pre-wrap break-all font-mono text-[11px] text-muted" : ""}`}>{r[j] === null ? "" : isFigure(String(r[j])) ? <RollIn text={String(r[j])}/> : String(r[j])}</td>)}</tr>)}</tbody>
       </table>
     </div>
   </div>
@@ -241,7 +242,7 @@ function KpiStrip({kpis, claims, onOpen}: {kpis: KpiTile[], claims?: Claim[], on
         className={`break-inside-avoid rounded-lg border border-rule bg-sheet/60 px-3.5 py-3 ${openMain ? "pa-lift cursor-pointer" : ""}`}>
         <dt className="font-sans text-[11px] font-medium uppercase tracking-wider text-muted">{k.label}</dt>
         <dd className="pa-kpi-value mt-1 flex items-center gap-1.5 font-display text-[28px] font-bold leading-none tabular-nums text-ink">
-          <span><Cited text={k.value} spans={k.value_citation} claims={claims} onOpen={onOpen} roll={200 + i * 90}/></span>
+          <span><Cited text={k.value} spans={k.value_citation} claims={claims} onOpen={onOpen} roll/></span>
           {dir && <><svg viewBox="0 0 24 24" className={`h-4 w-4 shrink-0 ${dir.color}`} fill="currentColor" aria-hidden="true"><path d={dir.d}/></svg><span className="sr-only">, {dir.word}</span></>}
         </dd>
         {k.detail && <dd className="mt-1.5 font-sans text-[12px] leading-snug text-muted">{longDates(k.detail)}</dd>}
@@ -259,8 +260,8 @@ function TerritoryTableView({table, claims, onOpen}: {table: TerritoryTable, cla
   const basisAt = table.columns.findIndex(c => c.trim().toLowerCase() === "basis")
   const lastData = basisAt > 0 ? basisAt - 1 : table.columns.length - 1
   const align = (j: number) => j === 0 || j === basisAt ? "text-left" : "text-right"
-  // The figures spin in like the tiles above (Michael, 2026-11-27), row by row, once the table scrolls into view.
-  return <InView className="relative my-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Territory figures">
+  // The figures spin in like the tiles above (Michael, 2026-11-27), each as its row scrolls into view.
+  return <div className="relative my-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Territory figures">
     <table className="w-full border-collapse font-sans text-[13px] tabular-nums">
       <caption className="sr-only">Territory figures{table.note ? `. ${longDates(table.note)}` : ""}</caption>
       <thead><tr className="border-b border-rule">{table.columns.map((c, j) =>
@@ -273,13 +274,13 @@ function TerritoryTableView({table, claims, onOpen}: {table: TerritoryTable, cla
             if (j === 0) return <th key={j} scope="row" className="px-1.5 sm:px-2.5 py-1.5 text-left font-medium text-ink"><Cited text={cell} spans={r.cell_citations?.[j]} claims={claims} onOpen={onOpen}/></th>
             if (withheld && j >= 1 && j <= lastData) return j === 1 ? <td key={j} colSpan={lastData} className="px-1.5 sm:px-2.5 py-1.5 text-right italic text-muted">withheld</td> : null
             if (j === basisAt) return <td key={j} className="px-1.5 sm:px-2.5 py-1.5 text-left">{withheld ? <span aria-hidden="true" className="text-muted">—</span> : <BasisLabel row={r} text={cell || r.basis}/>}</td>
-            return <td key={j} className="px-1.5 sm:px-2.5 py-1.5 text-right text-ink"><Cited text={cell} spans={r.cell_citations?.[j]} claims={claims} onOpen={onOpen} roll={Math.min(i, 10) * 60 + j * 30}/></td>
+            return <td key={j} className="px-1.5 sm:px-2.5 py-1.5 text-right text-ink"><Cited text={cell} spans={r.cell_citations?.[j]} claims={claims} onOpen={onOpen} roll/></td>
           })}
         </tr>
       })}</tbody>
     </table>
     {table.note && <p className="mt-2 font-sans text-[12px] leading-snug text-muted">{longDates(table.note)}</p>}
-  </InView>
+  </div>
 }
 
 const CONFIDENCE = {

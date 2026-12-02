@@ -56,7 +56,7 @@ function Figures({ items }: { items: [string, string, ReactNode, ReactNode?][] }
   return <section aria-label="Headline figures" className={`${PANEL} grid grid-cols-2 lg:grid-cols-4`}>
     {items.map(([k, v, sub, sub2], i) => <div key={k} className={`min-w-0 p-5 ${i % 2 ? "border-l border-rule" : ""} ${i > 1 ? "border-t border-rule lg:border-t-0" : ""} ${i === 2 ? "lg:border-l" : ""}`}>
       <div className="text-xs text-muted">{k}</div>{/* A figure spins in; a figure that is words ("Too few to rate") is plain text that wraps to the tile */}
-      {NUMERIC.test(v) && !/[a-z]{3,}/i.test(v) ? <div className="mt-2 font-serif text-3xl tabular-nums"><RollIn key={v} text={v} delay={150 + i * 90}/></div>
+      {NUMERIC.test(v) && !/[a-z]{3,}/i.test(v) ? <div className="mt-2 font-serif text-3xl tabular-nums"><RollIn key={v} text={v}/></div>
         : <div className="mt-2 break-words font-serif text-2xl leading-tight">{v}</div>}<div className="mt-1.5 text-xs text-muted">{sub}</div>{sub2 && <div className="mt-0.5 text-xs text-muted">{sub2}</div>}
     </div>)}
   </section>
@@ -129,7 +129,7 @@ const MARK = "ml-1.5 whitespace-nowrap text-xs text-muted underline decoration-d
 function CaseScore({ v, stuck, worse, lost, unit }: { v: number | null | undefined, stuck: boolean, worse?: { previous: number; latest: number }, lost?: boolean, unit?: "share" | "count" | "flag" }) {
   if (v == null) return <span className="text-muted" title="Not scored in this run">{"—"}<span className="sr-only">not scored</span></span>
   const score = lost ? `${Math.round(v * 100)}%` : fmt(v, unit)
-  return <>{stuck ? <span className="text-muted">{score}</span> : score}
+  return <>{stuck ? <span className="text-muted"><RollIn text={score}/></span> : <RollIn text={score}/>}
     {stuck && <span className={MARK} title="Zero in every listed run">stuck</span>}
     {worse && <span className={MARK} title={`Was ${fmt(worse.previous, unit)} in the last run`}>worse<span className="sr-only"> than the last run, was {fmt(worse.previous, unit)}</span></span>}
   </>
@@ -147,20 +147,21 @@ function CaseTableView({ t, open }: { t: CaseTable, open: boolean }) {
       <span className="text-sm font-semibold">{tableName(t)}</span>
       <span className="text-xs text-muted">{LANES[t.lane] ?? t.lane} · run {t.run_id} · {when(t.started)} · {t.rows.length} cases · {stuck} stuck · {worse} worse than the last run</span>
     </summary>
-    <div role="region" tabIndex={0} aria-label={`${tableName(t)}, per-case scores`} className="relative overflow-x-auto border-t border-rule">
+    {/* About five rows show; the rest scroll, under a header that stays (both header rows, so the whole thead sticks) */}
+    <div role="region" tabIndex={0} data-roll-box aria-label={`${tableName(t)}, per-case scores`} className="relative max-h-[15.5rem] overflow-auto border-t border-rule">
       <table className="w-full min-w-max text-left text-sm">
-        <thead className="text-xs text-muted">
+        <thead className="sticky top-0 z-20 bg-sheet text-xs text-muted shadow-[0_1px_0_var(--color-rule)]">
           {groups && <tr>
-            <th scope="col" rowSpan={2} className="sticky left-0 bg-sheet px-5 py-2 align-bottom font-medium">Case</th>
+            <th scope="col" rowSpan={2} className="sticky left-0 z-10 bg-sheet px-5 py-2 align-bottom font-medium">Case</th>
             {groups.map((g, i) => <th key={g.kind} scope="colgroup" colSpan={g.cols.length} className={`px-3 pt-2 text-center font-medium${i ? " border-l border-rule" : ""}`}>{g.title}</th>)}
           </tr>}
           <tr>
-            {!groups && <th scope="col" className="sticky left-0 bg-sheet px-5 py-2 font-medium">Case</th>}
+            {!groups && <th scope="col" className="sticky left-0 z-10 bg-sheet px-5 py-2 font-medium">Case</th>}
             {cols.map(head)}
           </tr>
         </thead>
         <tbody>{t.rows.map(r => <tr key={r.case} className="border-t border-rule">
-          <th scope="row" title={r.persona ? `Asked by ${r.persona.replace(/^(P[1-4]|CA|BM)\s+/, "")}` : undefined} className="sticky left-0 bg-sheet px-5 py-2 text-left font-normal"><span className="whitespace-nowrap tabular-nums">{r.case}</span>
+          <th scope="row" title={r.persona ? `Asked by ${r.persona.replace(/^(P[1-4]|CA|BM)\s+/, "")}` : undefined} className="sticky left-0 z-[1] bg-sheet px-5 py-2 text-left font-normal"><span className="whitespace-nowrap tabular-nums">{r.case}</span>
             {r.below?.map(b => <span key={b.scorer} className="block max-w-xs text-xs text-amber">{belowText(b)}</span>)}</th>
           {cols.map(k => <td key={k} className={`px-3 py-2 text-right tabular-nums${edge(k)}`}><CaseScore v={r.scores[k]} stuck={r.stuck.includes(k)} worse={r.fallen.find(f => f.scorer === k)} lost={k === "numbers_lost"} unit={t.units?.[k]}/></td>)}
         </tr>)}</tbody>
@@ -192,7 +193,7 @@ function PerCase({ tables, targets }: { tables: CaseTable[], targets?: Record<st
 const COLS = "sm:grid-cols-[minmax(0,1fr)_7rem_6rem_6rem_6rem_6rem]"
 function Scores({ runs, targets }: { runs: TelemetryRun[], targets?: Record<string, number> }) {
   const view = useDrawOnView<HTMLElement>(0.05)
-  const cell = (v: number | undefined, at = 0) => { const s = v != null ? pct(v) : "–"; return <RollIn key={s} text={s} delay={150 + at * 60}/> }
+  const cell = (v: number | undefined, at = 0) => { const s = v != null ? pct(v) : "–"; return <RollIn key={s} text={s}/> }
   const t = (k: string) => targets?.[k] != null ? ` (target ${pct(targets[k])})` : ""
   const keyFactCell = (r: TelemetryRun, at: number) => {
     const kf = keyFacts(r.metrics)
@@ -201,7 +202,7 @@ function Scores({ runs, targets }: { runs: TelemetryRun[], targets?: Record<stri
     const scriptedKf = scripted ? keyFacts(scripted.metrics) : undefined
     if (!AGENT_SYSTEM.test(r.system) || kf == null || scriptedKf == null) return cell(kf, at)
     const lost = `${Math.round(Math.max(0, scriptedKf - kf) * 100)} pts lost`
-    return <span title={LOST_TITLE}><RollIn key={lost} text={lost} delay={150 + at * 60}/></span>
+    return <span title={LOST_TITLE}><RollIn key={lost} text={lost}/></span>
   }
   return <section ref={view} className={PANEL}>
     <div className={`hidden gap-4 border-b border-rule py-2 pl-10 pr-5 text-[11px] text-muted sm:grid ${COLS}`}>
@@ -274,11 +275,11 @@ export function TelemetryWorkspace({ label, tester }: { label?: ReactNode, teste
       {t.latest.some(r => r.control) && <><Heading title="Controls"/><Scores runs={t.latest.filter(r => r.control)} targets={t.targets}/></>}
       {!!t.cases?.systems.length && <PerCase tables={t.cases.systems} targets={t.cases.targets}/>}
       {!!t.runs.length && <details className={`${PANEL} p-5`}><summary className="cursor-pointer text-sm font-semibold">All runs ({t.runs.length})</summary>
-        <div className="relative mt-3 overflow-x-auto"><table className="w-full text-left text-sm">
-          <thead className="text-xs text-muted"><tr><th className="py-1 pr-4 font-medium">Date</th><th className="pr-4 font-medium">System</th><th className="pr-4 font-medium">Lane</th><th className="pr-4 font-medium">Key facts found</th><th className="pr-4 font-medium">Findings found</th><th className="pr-4 font-medium">Number recall</th><th className="font-medium">Claims reconcile</th></tr></thead>
+        <div role="region" tabIndex={0} data-roll-box aria-label="All runs, scores by run" className="relative mt-3 max-h-[24rem] overflow-auto"><table className="w-full text-left text-sm">
+          <thead className="sticky top-0 z-10 bg-sheet text-xs text-muted shadow-[0_1px_0_var(--color-rule)]"><tr><th className="py-1 pr-4 font-medium">Date</th><th className="pr-4 font-medium">System</th><th className="pr-4 font-medium">Lane</th><th className="pr-4 font-medium">Key facts found</th><th className="pr-4 font-medium">Findings found</th><th className="pr-4 font-medium">Number recall</th><th className="font-medium">Claims reconcile</th></tr></thead>
           <tbody>{t.runs.map(r => <tr key={r.run_id} className="border-t border-rule"><td className="py-1 pr-4 tabular-nums">{when(r.started)}</td><td className="pr-4">{name(r)}</td><td className="pr-4">{LANES[r.lane] ?? r.lane}</td>
-            <td className="pr-4 tabular-nums">{keyFacts(r.metrics) != null ? pct(keyFacts(r.metrics)) : "–"}</td><td className="pr-4 tabular-nums">{findings(r.metrics) != null ? pct(findings(r.metrics)) : "–"}</td>
-            <td className="pr-4 tabular-nums">{r.metrics.golden_number_recall != null ? pct(r.metrics.golden_number_recall) : "–"}</td><td className="tabular-nums">{r.metrics.claims_reconcile != null ? pct(r.metrics.claims_reconcile) : "–"}</td></tr>)}</tbody>
+            <td className="pr-4 tabular-nums">{keyFacts(r.metrics) != null ? <RollIn text={pct(keyFacts(r.metrics))}/> : "–"}</td><td className="pr-4 tabular-nums">{findings(r.metrics) != null ? <RollIn text={pct(findings(r.metrics))}/> : "–"}</td>
+            <td className="pr-4 tabular-nums">{r.metrics.golden_number_recall != null ? <RollIn text={pct(r.metrics.golden_number_recall)}/> : "–"}</td><td className="tabular-nums">{r.metrics.claims_reconcile != null ? <RollIn text={pct(r.metrics.claims_reconcile)}/> : "–"}</td></tr>)}</tbody>
         </table></div></details>}
     </>}
     <ForecastDriverRecovery/>
