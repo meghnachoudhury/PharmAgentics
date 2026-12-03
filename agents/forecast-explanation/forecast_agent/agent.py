@@ -14,7 +14,7 @@ from agent_framework import Agent, tool
 
 from pharmagentics.llm import chat_client
 
-from .models import options
+from .models import close_client, options
 
 from . import sql as S
 from .engine import Case, Refused
@@ -129,16 +129,20 @@ def investigate(case: Case, spec: str, on_step=None) -> dict:
 
     async def run_agent() -> None:
         opts = options(spec)
-        agent = Agent(client=chat_client(spec), name="forecast_investigator", instructions=open(PROMPT, encoding="utf-8").read().replace("<<BRAND>>", S.BRAND_LABEL),
+        client = chat_client(spec)
+        agent = Agent(client=client, name="forecast_investigator", instructions=open(PROMPT, encoding="utf-8").read().replace("<<BRAND>>", S.BRAND_LABEL),
                       tools=[compare, accept_driver, reject_driver, abstain, finish], default_options=opts)
         task = ("Investigate this forecast miss. Decide every candidate with the tools, then call finish.\n\n" + briefing(case))
-        stats["llm_calls"] += 1
-        await agent.run(task)
-        # One nudge if the model stopped talking with candidates still open.
-        if not stats["finished"] and any(e.status == "candidate" for e in case.episodes.values()) \
-                and stats["tool_calls"] < MAX_TOOL_CALLS and stats["capped"] is None:
+        try:
             stats["llm_calls"] += 1
-            await agent.run("Some candidates are still undecided. Decide each with accept_driver or reject_driver, then call finish.")
+            await agent.run(task)
+            # One nudge if the model stopped talking with candidates still open.
+            if not stats["finished"] and any(e.status == "candidate" for e in case.episodes.values()) \
+                    and stats["tool_calls"] < MAX_TOOL_CALLS and stats["capped"] is None:
+                stats["llm_calls"] += 1
+                await agent.run("Some candidates are still undecided. Decide each with accept_driver or reject_driver, then call finish.")
+        finally:
+            await close_client(client)  # before the loop ends (models.run_closing)
 
     started = time.time()
     case.discover()

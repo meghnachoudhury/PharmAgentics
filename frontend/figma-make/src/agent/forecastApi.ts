@@ -6,7 +6,8 @@ const BASE = (import.meta.env.VITE_PHARMAGENTICS_API_BASE_URL || "").trim().repl
 
 export type ForecastRequest = { territory_id: string; week_start: string; window_weeks?: number; view?: "analyst" | "leadership" }
 export type ForecastCase = { case_id: string; tag: string; label: string; request: ForecastRequest }
-export type ForecastContext = { territory_ids: string[]; available_weeks: string[]; latest_week: string; metric: "TRx"; brand: string }
+export type ForecastEngine = "scripted" | "agent"
+export type ForecastContext = { territory_ids: string[]; available_weeks: string[]; latest_week: string; metric: "TRx"; brand: string; engines?: ForecastEngine[] }
 export type ForecastSummary = { question?: string | null; job_status?: string; forecast_run_id: string; territory_id: string; week_start: string; window_weeks: number; variance_trx: number; abstained: boolean; headline: string; review_status: string; created_at: string; reviewed_at: string | null }
 export type ForecastDriver = { driver: string; label?: string; territory?: string; impact_trx: number; confidence: string; confidence_reasons?: string[]; method?: string; controls?: string[]; weeks?: string[]; evidence_ids?: string[] }
 export type ForecastSectionText = { id: string; title: string; text: string }
@@ -19,7 +20,7 @@ export type ForecastStep = { tool: string; args: Record<string, unknown>; result
 export type ForecastReport = { headline: string; territory_id: string; week: number; week_ending: string; window_weeks: number; forecast_trx: number | null; actual_trx: number | null; variance_trx: number | null; variance_pct: number | null; residual_trx: number | null; drivers: ForecastDriver[]; caveats: string[]; what_to_check: { question: string; why: string; owner: string }[]; abstained: boolean; verification?: { verdict?: string; checks?: { id: string; status: string; detail: string }[] }; investigator_mode?: string
   question?: string; intent?: string; summary?: string | null; sections?: ForecastSectionText[]; decisions?: ForecastDecision[]; candidates?: ForecastCandidate[]
   comparisons?: ForecastComparison[]; charts?: Record<string, ChartSpec>; charts_shown?: string[]; charts_by?: "model" | "code"; summary_by?: "model" | "code"; scope_read_by?: string; set_aside_weeks?: string[]; week_start?: string | null; out_of_scope?: string; bias_trx?: number | null }
-export type ForecastRun = { followups?: ForecastFollowupItem[]; parent_run_id?: string | null; pins?: string[]; report_id?: string | null; kind?: "question" | "form"; job_status?: "running" | "done" | "failed"; job_error?: string | null; progress?: ForecastStep[]; view: "analyst" | "leadership"; forecast_run_id: string; review_status: string; reviewed_at: string | null; review_note: string | null; report: ForecastReport; stages?: { stage: number; name: string; status: string }[]; history?: { at: string; role: string; action: string; note: string | null }[] }
+export type ForecastRun = { engine_choice?: ForecastEngine | null; followups?: ForecastFollowupItem[]; parent_run_id?: string | null; pins?: string[]; report_id?: string | null; kind?: "question" | "form"; job_status?: "running" | "done" | "failed"; job_error?: string | null; progress?: ForecastStep[]; view: "analyst" | "leadership"; forecast_run_id: string; review_status: string; reviewed_at: string | null; review_note: string | null; report: ForecastReport; stages?: { stage: number; name: string; status: string }[]; history?: { at: string; role: string; action: string; note: string | null }[] }
 
 function object(value: unknown): asserts value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid Forecast API response")
@@ -67,7 +68,7 @@ export async function openForecast(
 export async function submitForecast(id: string): Promise<ForecastRun> { return run(await api(`/api/forecast/runs/${encodeURIComponent(id)}/submit`, post())) }
 export async function reviewForecast(id: string, decision: "approved" | "rejected" | "returned", note?: string): Promise<ForecastRun> { return run(await api(`/api/forecast/runs/${encodeURIComponent(id)}/review`, post({ decision, note: note || null }))) }
 
-export type ForecastAsk = { question: string; territory_id?: string | null; week_from?: string | null; week_to?: string | null; intent?: string | null; view?: "analyst" | "leadership"; brand_id?: string | null }
+export type ForecastAsk = { question: string; territory_id?: string | null; week_from?: string | null; week_to?: string | null; intent?: string | null; view?: "analyst" | "leadership"; brand_id?: string | null; engine?: ForecastEngine | null }
 export async function forecastScope(ask: ForecastAsk): Promise<ForecastScope> { const value: unknown = await api("/api/forecast/scope", post(ask)); object(value); if (typeof value.intent !== "string" || !Array.isArray(value.weeks)) throw new Error("The question could not be read."); return value as unknown as ForecastScope }
 export async function askForecast(ask: ForecastAsk): Promise<ForecastRun> { return run(await api("/api/forecast/ask", post(ask))) }
 export async function askFollowup(id: string, question: string): Promise<ForecastRun> { return run(await api(`/api/forecast/runs/${encodeURIComponent(id)}/followups`, post({question}))) }

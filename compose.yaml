@@ -37,14 +37,15 @@ services:
       PHARMAGENTICS_OIDC_METADATA_URL: http://keycloak:8080/realms/pharmagentics/.well-known/openid-configuration
       PHARMAGENTICS_OIDC_CLIENT_ID: pharmagentics-app
       PHARMAGENTICS_STATE_DIR: /state
-      # Forecast uses the same local Qwen model as the Brand Briefing agent: the question-driven Forecast engine reads
-      # questions, words summaries and reports, and routes follow-ups with OLLAMA_MODEL when Ollama answers at
-      # OLLAMA_HOST (else code only). Set FORECAST_AGENT_MODEL to choose another model, or `rules` for none.
+      # Forecast's two engines, as Briefing's: Scripted (code only) and Agent. The Agent engine reads questions, words
+      # answers and reports and routes follow-ups with Claude Haiku when ANTHROPIC_API_KEY is set (below), else local
+      # Qwen (OLLAMA_MODEL at OLLAMA_HOST) as the backup, else only Scripted is offered. FORECAST_AGENT_MODEL overrides
+      # the model for trials (`rules`: no Agent engine).
       # `auto` retains the deterministic Forecast baseline when Ollama is offline (old form engine).
       FEAGENT_MODE: auto
       OLLAMA_HOST: http://host.docker.internal:11434
       OLLAMA_MODEL: qwen3:4b-instruct-2507-q4_K_M
-      # Empty means local Qwen above (the team's model until the designs are set); `rules` means code only.
+      # Empty: Haiku with the key, else local Qwen above; `rules`: Scripted only.
       FORECAST_AGENT_MODEL: ${FORECAST_AGENT_MODEL:-}
       # Agent team on Claude Haiku, run by the app itself (core-007 FR-032). The key comes from the repo-root .env
       # (git-ignored; Compose reads it for ${...}) and is never baked into the image. Unset key: agent jobs wait.

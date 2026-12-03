@@ -8,7 +8,6 @@ territory no finding holds, states a finding's drivers without its residual, rec
 uses a banned term. Without a model, code assembles the draft and only removing sections works."""
 from __future__ import annotations
 
-import asyncio
 import os
 import re
 from typing import Annotated
@@ -521,7 +520,7 @@ def model_prose(findings: list[dict], spec: str, instruction: str | None, curren
 
     from pharmagentics.llm import chat_client
 
-    from .models import options
+    from .models import options, run_closing
 
     by_id = {f["id"]: f for f in findings}
     base = code_prose(findings)
@@ -540,10 +539,10 @@ def model_prose(findings: list[dict], spec: str, instruction: str | None, curren
     if current:
         task += "\n\nCurrent prose (keep what the request does not change):\n" + "\n".join(f"{k}: {v}" for k, v in current.items() if v)
     task += "\n\nRequest: " + (instruction or "Write the report's prose from these findings.")
-    agent = Agent(client=chat_client(spec), name="report_writer", instructions=PROMPT, tools=[write_report],
+    agent = Agent(client=(client := chat_client(spec)), name="report_writer", instructions=PROMPT, tools=[write_report],
                   default_options=options(spec, len(PROMPT) + len(task)))
     try:
-        asyncio.run(asyncio.wait_for(agent.run(task), timeout=DRAFT_SECONDS))
+        run_closing(client, agent.run(task), DRAFT_SECONDS)
     except Exception as exc:  # noqa: BLE001 - code's prose stands
         return dict(current or base), [f"the model failed ({type(exc).__name__})"]
     if not got:

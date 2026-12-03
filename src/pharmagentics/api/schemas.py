@@ -246,7 +246,7 @@ class ForecastRunRequest(BaseModel):
 
 class ForecastAsk(BaseModel):
     """A question for the Forecast agent (fcst-001). The scope card's edits may override the parsed territory and
-    weeks. The engine and model are fixed by the server, never by the caller."""
+    weeks. The analyst picks the engine (Scripted or Agent); the model is fixed by the server, never by the caller."""
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=3, max_length=400)
@@ -257,6 +257,9 @@ class ForecastAsk(BaseModel):
                     "assumptions", "audit", "communicate"] | None = None
     view: Literal["analyst", "leadership"] | None = None
     brand_id: Brand | None = None  # the brand asked about (the Overview's brand); None is Cardiovela
+    # Scripted (code only) or Agent (a language model reads, words, routes follow-ups and drafts the report; code still
+    # computes every number). None: Agent when the server has a model. The model itself is the server's, never the caller's.
+    engine: Literal["scripted", "agent"] | None = None
 
     @field_validator("question")
     @classmethod

@@ -187,7 +187,7 @@ def test_a_question_is_read_into_a_scope_before_it_runs(monkeypatch):
     monkeypatch.setenv("FORECAST_AGENT_MODEL", "rules")
     sign_in("dev-forecast-analyst")
     card = CLIENT.post("/api/forecast/scope", json={"question": "Top 5 largest gaps in the last 3 months"}).json()
-    assert card["intent"] == "screen" and card["territory"] == "NATIONAL" and card["engine"] == "rules"
+    assert card["intent"] == "screen" and card["territory"] == "NATIONAL" and card["engine"] == "scripted"
     assert CLIENT.post("/api/forecast/scope", json={"question": "hi", "engine": "x"}).status_code == 422
 
 
@@ -359,16 +359,62 @@ def test_a_split_follow_up_locates_the_gap_and_can_be_pinned(monkeypatch):
     assert [x["kind"] for x in CLIENT.get(f"/api/forecast/reports/{rep}").json()["findings"]] == ["run", "drill"]
 
 
-def test_the_forecast_model_is_local_qwen_unless_named(monkeypatch):
+def test_the_agent_engine_runs_on_haiku_with_the_key_else_local_qwen(monkeypatch):
+    """As the Briefing lane: Haiku when the Anthropic key is set, local Qwen as the backup, else no Agent engine."""
     monkeypatch.delenv("FORECAST_AGENT_MODEL", raising=False)
-    monkeypatch.setenv("PHARMAGENTICS_AGENT_MODEL", "anthropic:claude-haiku-5-5")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
     monkeypatch.setattr(forecast, "_ollama_up", lambda: True)
-    assert forecast.question_model() == "ollama:qwen3:4b-instruct-2507-q4_K_M"  # a key alone never switches the model
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+    monkeypatch.delenv("PHARMAGENTICS_AGENT_MODEL", raising=False)
+    assert forecast.question_model() == "anthropic:claude-haiku-5-5"
+    monkeypatch.setenv("PHARMAGENTICS_AGENT_MODEL", "anthropic:claude-haiku-6-0")
+    assert forecast.question_model() == "anthropic:claude-haiku-6-0"  # the Briefing agent's own Anthropic model
+    monkeypatch.setenv("PHARMAGENTICS_AGENT_MODEL", "ollama:qwen3:4b-instruct-2507-q4_K_M")
+    assert forecast.question_model() == "anthropic:claude-haiku-5-5"
+    monkeypatch.setattr(forecast.os, "environ", {k: v for k, v in forecast.os.environ.items() if k != "ANTHROPIC_API_KEY"})
+    monkeypatch.setattr("pharmagentics.llm.load_env", lambda: None)
+    assert forecast.question_model() == "ollama:qwen3:4b-instruct-2507-q4_K_M"  # no key: the local backup
     monkeypatch.setattr(forecast, "_ollama_up", lambda: False)
-    assert forecast.question_model() is None  # no local model: code only
-    monkeypatch.setenv("FORECAST_AGENT_MODEL", "anthropic:claude-haiku-5-5")
-    assert forecast.question_model() == "anthropic:claude-haiku-5-5"  # only when named
+    assert forecast.question_model() is None  # neither: Scripted only
+    forecast.os.environ["FORECAST_AGENT_MODEL"] = "rules"
+    assert forecast.question_model() is None  # trials can switch the Agent engine off
+
+
+def test_the_analyst_picks_scripted_or_agent_and_the_thread_keeps_it(monkeypatch):
+    calls = []
+    monkeypatch.setattr(forecast, "question_model", lambda: "anthropic:stub")
+    assert forecast.engine_model("scripted") == ("scripted", None)
+    assert forecast.engine_model("agent") == ("agent", "anthropic:stub")
+    assert forecast.engine_model(None) == ("agent", "anthropic:stub")  # API callers: Agent when a model exists
+    sign_in("dev-forecast-analyst")
+    assert CLIENT.get("/api/forecast/context").json()["engines"] == ["scripted", "agent"]
+    card = CLIENT.post("/api/forecast/scope", json={"question": "Why did we miss forecast last August?", "engine": "scripted"}).json()
+    assert (card["engine"], card["read_by"]) == ("scripted", "rules")  # no model reads a Scripted question
+
+    from forecast_agent import followup
+    monkeypatch.setattr(followup, "route_with_model", lambda *a, **k: calls.append(a) or None)
+    started = CLIENT.post("/api/forecast/ask", json={"question": "Week of 2026-08-24: How much of the miss does each driver explain?",
+                                                     "engine": "scripted"}).json()
+    rid = started["forecast_run_id"]
+    done = _wait(rid)
+    assert done["engine_choice"] == "scripted" and done["engine"] == "rules"
+    CLIENT.post(f"/api/forecast/runs/{rid}/followups", json={"question": "Show it week by week"})
+    _followups_done(rid)
+    assert calls == []  # a Scripted question's follow-ups are routed by the rules
+    report = CLIENT.post("/api/forecast/reports", json={"run_id": rid}).json()
+    assert report["model"] is None  # drafted by code; no revision box
+    for _ in range(100):
+        if CLIENT.get(f"/api/forecast/reports/{report['id']}").json()["job"]["status"] != "drafting":
+            break
+        import time
+        time.sleep(0.1)
+    assert CLIENT.post(f"/api/forecast/reports/{report['id']}/draft", json={"instruction": "Shorter"}).status_code == 409
+
+
+def test_with_no_model_only_scripted_is_offered(monkeypatch):
+    monkeypatch.setattr(forecast, "question_model", lambda: None)
+    assert forecast.engine_model("agent") == ("scripted", None)
+    sign_in("dev-forecast-analyst")
+    assert CLIENT.get("/api/forecast/context").json()["engines"] == ["scripted"]
 
 
 # ---- review 2026-11-22: follow-up scopes are checked, and lost background work can be retried ----------------------

@@ -3,7 +3,6 @@ numbers; a model decides whether a chart helps the question, and which (at most 
 value: it picks chart ids, and the UI draws the stored data. Without a model, code shows a default per intent."""
 from __future__ import annotations
 
-import asyncio
 import os
 from typing import Annotated
 
@@ -80,7 +79,7 @@ def choose(question: str, intent: str, menu: dict[str, dict], spec: str | None) 
 
     from pharmagentics.llm import chat_client
 
-    from .models import options
+    from .models import options, run_closing
 
     got: dict = {}
 
@@ -91,12 +90,12 @@ def choose(question: str, intent: str, menu: dict[str, dict], spec: str | None) 
         return "Recorded. Stop."
 
     lines = "\n".join(f"- {k}: {DESCRIBE[k]}" for k in menu)
-    agent = Agent(client=chat_client(spec), name="chart_chooser", default_options=options(spec), tools=[show_charts],
+    agent = Agent(client=(client := chat_client(spec)), name="chart_chooser", default_options=options(spec), tools=[show_charts],
                   instructions="A brand analyst asked a question about a forecast miss. Choose the charts, from the menu "
                                "only, that would help them see the answer; choose none if words and the table suffice. "
                                "At most two. Call show_charts once.")
     try:
-        asyncio.run(asyncio.wait_for(agent.run(f"Question: {question}\nMenu:\n{lines}"), timeout=CHOOSE_SECONDS))
+        run_closing(client, agent.run(f"Question: {question}\nMenu:\n{lines}"), CHOOSE_SECONDS)
     except Exception:  # noqa: BLE001 - code's default stands
         return default, "code"
     if "ids" not in got:

@@ -108,10 +108,12 @@ def _engine():
     return engine
 
 
-def _model() -> str | None:
-    from .forecast import question_model
+def _model(r: dict) -> str | None:
+    """The model a report is drafted and revised with: the engine of the question it starts from (Scripted: none)."""
+    from .forecast import engine_model, run_engine
 
-    return question_model()
+    run = forecast_store.get(r["runs"][0]) if r.get("runs") else None
+    return engine_model(run_engine(run) if run else "scripted")[1]
 
 
 def _record(rid: str, p) -> dict:
@@ -248,9 +250,9 @@ def _draft(rid: str, instruction: str | None, model: str | None, by: str) -> Non
 
 
 def _start_draft(r: dict, instruction: str | None, by: str) -> None:
-    model = _model()
+    model = _model(r)
     if instruction and not model:
-        raise HTTPException(status_code=409, detail="Revising by instruction needs a language model on the server.")
+        raise HTTPException(status_code=409, detail="Revising by request needs the Agent engine; this report comes from a Scripted question.")
     r["job"] = {"status": "drafting", "message": None, "started_at": now(),
                 "step": "The model is writing the prose for each section" if model else "Code is assembling the report"}
     put(r)
@@ -277,7 +279,7 @@ def view(r: dict, analyst: bool) -> dict:
     if not analyst:
         return out
     return {**out, "job": r["job"], "stale": r["stale"], "created_at": r["created_at"], "history": r["history"],
-            "model": _model(), "runs": [{"run_id": x, "question": ((forecast_store.get(x) or {}).get("request") or {}).get("question")}
+            "model": _model(r), "runs": [{"run_id": x, "question": ((forecast_store.get(x) or {}).get("request") or {}).get("question")}
                                         for x in r["runs"]],
             "findings": [{k: f[k] for k in ("id", "kind", "title", "scope", "question", "source")} for f in r["findings"]],
             "versions": [{k: v[k] for k in ("n", "at", "author", "instruction")} for v in r["versions"]]}

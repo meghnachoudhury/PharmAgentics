@@ -4,7 +4,6 @@ model fails, returns nothing usable or names something outside the release, the 
 The analyst still confirms the scope card before anything runs."""
 from __future__ import annotations
 
-import asyncio
 import os
 from datetime import date, timedelta
 from typing import Annotated
@@ -69,7 +68,7 @@ def read_scope(question: str, first: str, latest: str, spec: str) -> tuple[Scope
 
     from pharmagentics.llm import chat_client
 
-    from .models import options
+    from .models import options, run_closing
 
     got: dict = {}
 
@@ -83,10 +82,10 @@ def read_scope(question: str, first: str, latest: str, spec: str) -> tuple[Scope
 
     instructions = PROMPT.format(brand=S.BRAND_LABEL, first=first, latest=latest, territories=", ".join(TERRITORY_NAMES),
                                  intents="\n".join(f"  {k}: {v}" for k, v in INTENTS.items()))
-    agent = Agent(client=chat_client(spec), name="scope_reader", instructions=instructions, tools=[set_scope],
+    agent = Agent(client=(client := chat_client(spec)), name="scope_reader", instructions=instructions, tools=[set_scope],
                   default_options=options(spec))
     try:
-        asyncio.run(asyncio.wait_for(agent.run("Question: " + question), timeout=READ_SECONDS))
+        run_closing(client, agent.run("Question: " + question), READ_SECONDS)
         weeks = _period(got["start"], got["end"], first, latest)
     except Exception:  # noqa: BLE001 - no usable reading: the rules read it
         return rules, "rules"

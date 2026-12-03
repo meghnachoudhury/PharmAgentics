@@ -280,6 +280,7 @@ def forecast_record(record: dict, view: str) -> dict:
     return {**out, "narrative": narrative, "writer_attempts": record.get("writer_attempts", []),
             "progress": record.get("progress", []), "job_error": record.get("job_error"),
             "followups": record.get("followups", []), "parent_run_id": (record.get("request") or {}).get("parent"),
+            "engine_choice": (record.get("request") or {}).get("engine"),
             "pins": record.get("pins", []), "report_id": record.get("report_id"),
             "submitted_at": record["submitted_at"], "history": record["history"], **record["result"]}
 

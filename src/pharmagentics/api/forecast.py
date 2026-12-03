@@ -133,31 +133,63 @@ def _ollama_up() -> bool:
     return up
 
 
+HOSTED_MODEL = "anthropic:claude-haiku-5-5"  # the Briefing agent team's default (deploy/gcp.py AGENT_MODEL)
+
+
 def question_model() -> str | None:
-    """The language model for the Forecast lane (reading questions, wording, charts, follow-ups, reports), or None for
-    code only. FORECAST_AGENT_MODEL wins (`rules` means none). Otherwise local Qwen 3 4B on Ollama (OLLAMA_MODEL) when
-    Ollama answers: the team's one model until the designs are set. A hosted model (e.g. Haiku) is used only when
-    FORECAST_AGENT_MODEL names it, so a key in the environment never switches the model by itself."""
+    """The language model behind the Agent engine (reading questions, wording, charts, follow-ups, reports), or None
+    when none is available (then only Scripted is offered). As the Briefing lane: Claude Haiku when the Anthropic key
+    is set (the Briefing agent's own model if that is an Anthropic one), else local Qwen 3 4B when Ollama answers
+    (OLLAMA_MODEL), else none. FORECAST_AGENT_MODEL overrides it for trials (`rules` or `none`: no Agent engine)."""
     from pharmagentics.llm import load_env
 
     load_env()
     spec = os.environ.get("FORECAST_AGENT_MODEL", "").strip()
     if spec:
         return None if spec in ("rules", "none") else spec
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        briefing = os.environ.get("PHARMAGENTICS_AGENT_MODEL", "").strip()
+        return briefing if briefing.startswith("anthropic:") else HOSTED_MODEL
     if _ollama_up():
         return "ollama:" + (os.environ.get("OLLAMA_MODEL") or DEFAULT_LOCAL_MODEL)
     return None
 
 
-def investigator_mode() -> str:
-    """Who investigates (step 6): the rules by default; FORECAST_INVESTIGATOR=model makes the model the investigator
-    (the comparison arm, for trials only)."""
-    return "model" if os.environ.get("FORECAST_INVESTIGATOR", "rules").strip() == "model" and question_model() else "rules"
+ENGINES = ("scripted", "agent")
 
 
-def drill_mode() -> str:
-    """Who splits an unexplained gap: the rules by default; FORECAST_DRILL=model lets the model pick the splits."""
-    return "model" if os.environ.get("FORECAST_DRILL", "rules").strip() == "model" and question_model() else "rules"
+def engine_model(engine: str | None) -> tuple[str, str | None]:
+    """The engine an analyst chose and the model it runs on. Scripted never calls a model. Agent runs on
+    question_model(); with none available it runs as Scripted. No choice (API callers, evals): Agent when a model is
+    available, as before the choice existed."""
+    model = question_model()
+    if engine == "scripted" or model is None:
+        return "scripted", None
+    return "agent", model
+
+
+def run_engine(record: dict) -> str:
+    """The engine a stored run was asked with; runs saved before the choice existed used the model when they had one."""
+    chosen = (record.get("request") or {}).get("engine")
+    if chosen in ENGINES:
+        return chosen
+    return "scripted" if (record.get("result") or {}).get("engine") in (None, "rules") else "agent"
+
+
+_DEFAULT = object()
+
+
+def investigator_mode(model=_DEFAULT) -> str:
+    """Who investigates (step 6): the rules, in both engines; FORECAST_INVESTIGATOR=model makes the model the
+    investigator of an Agent run (the comparison arm, for trials only)."""
+    model = question_model() if model is _DEFAULT else model
+    return "model" if os.environ.get("FORECAST_INVESTIGATOR", "rules").strip() == "model" and model else "rules"
+
+
+def drill_mode(model=_DEFAULT) -> str:
+    """Who splits an unexplained gap: the rules by default; FORECAST_DRILL=model lets an Agent run's model pick."""
+    model = question_model() if model is _DEFAULT else model
+    return "model" if os.environ.get("FORECAST_DRILL", "rules").strip() == "model" and model else "rules"
 
 
 def _weeks(ask: ForecastAsk) -> list[str] | None:
@@ -206,12 +238,12 @@ def scope(ask: ForecastAsk, response: Response, who=Forecast) -> dict:
     if not service.DB.is_file():
         raise HTTPException(status_code=503, detail="DuckDB has not been built. Run the data loader first.")
     brand = _brand(who[0], ask)
-    model = question_model()
+    engine, model = engine_model(ask.engine)
     card = _scope_card(ask, model)
     if brand not in FORECAST_BRANDS:
         card["notes"] = [*card["notes"], f"{PRODUCTS[brand]} has no forecast loaded in this data release yet, so the "
                          f"explanation says so instead of explaining another brand's miss."]
-    return {**card, "brand_id": brand, "brand_name": PRODUCTS[brand], "engine": model or "rules", "investigator": investigator_mode()}
+    return {**card, "brand_id": brand, "brand_name": PRODUCTS[brand], "engine": engine, "investigator": investigator_mode(model)}
 
 
 def _brand(p: rbac.Principal, ask: ForecastAsk) -> str:
@@ -251,7 +283,7 @@ def _investigate(rid: str, ask: ForecastAsk, weeks: list[str] | None, model: str
     with forecast_store.held(rid):
         try:
             out = agent.answer(ask.question, model=model, db=service.DB, territory=ask.territory_id, weeks=weeks,
-                               on_step=on_step, intent=ask.intent, investigator=investigator_mode(), drill=drill_mode())
+                               on_step=on_step, intent=ask.intent, investigator=investigator_mode(model), drill=drill_mode(model))
             forecast_store.update(rid, result=_result(rid, out, model), job_status="done", progress=list(steps))
         except Exception as exc:  # noqa: BLE001 - the run records the failure; the request has already returned
             log.exception("forecast question failed")
@@ -268,7 +300,7 @@ def ask(payload: ForecastAsk, response: Response, who=Forecast) -> dict:
     brand = _brand(p, payload)
     if not service.DB.is_file():
         raise HTTPException(status_code=503, detail="DuckDB has not been built. Run the data loader first.")
-    model = question_model()
+    engine, model = engine_model(payload.engine)
     weeks = _weeks(payload)
     from pharmagentics.tools import Registry
     from pharmagentics.tools.registry import data_version
@@ -279,21 +311,22 @@ def ask(payload: ForecastAsk, response: Response, who=Forecast) -> dict:
     finally:
         reg.close()
     rid = forecast_store.question_id(payload.question + f"|{payload.intent}", payload.territory_id, weeks,
-                                     f"{model or 'rules'}|{investigator_mode()}", version, brand)
+                                     f"{model or 'rules'}|{investigator_mode(model)}", version, brand)
     with forecast_store.LOCK:  # two quick clicks start one investigation, not two
         existing = forecast_store.get(rid)  # a run lost to a restart reads as failed here, so it starts again
         if existing and existing.get("job_status") in ("running", "done"):
             return views.forecast_record(existing, view)
-        request = {"question": payload.question, "territory_id": payload.territory_id, "weeks": weeks and [weeks[0], weeks[-1]]}
+        request = {"question": payload.question, "territory_id": payload.territory_id, "weeks": weeks and [weeks[0], weeks[-1]],
+                   "engine": engine}
         record = forecast_store.start_question(rid, request, rbac.pseudonym(p.sub),
-                                               "rules" if investigator_mode() == "rules" else f"agent ({model})", brand)
+                                               "rules" if investigator_mode(model) == "rules" else f"agent ({model})", brand)
         if brand not in FORECAST_BRANDS:  # nothing to investigate: the run finishes at once and says why
             record = forecast_store.update(rid, result=_result(rid, _no_series(brand, version), None), job_status="done")
             store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine="none")
             return views.forecast_record(record, view)
         forecast_store.hold(rid)
     threading.Thread(target=_investigate, args=(rid, payload, weeks, model), daemon=True, name=f"forecast-{rid}").start()
-    store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine=model or "rules")
+    store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine=engine)
     return views.forecast_record(record, view)
 
 
@@ -391,11 +424,11 @@ def _follow_up(rid: str, fid: str, question: str, model: str | None, by: str) ->
                 _set_followup(rid, fid, status="done", op="help", answer=str(why))
                 return
             out = agent.answer(report["question"], model=model, db=service.DB, territory=territory, weeks=weeks,
-                               drop_controls=drop, intent=report.get("intent"), investigator=investigator_mode(), drill=drill_mode())
+                               drop_controls=drop, intent=report.get("intent"), investigator=investigator_mode(model), drill=drill_mode(model))
             child_q = report["question"] + f" [follow-up: {question}]"
             brand = brand_access.stored_brand(parent)  # a rerun belongs to its parent's brand
             cid = forecast_store.question_id(child_q, territory, weeks, model or "rules", "followup", brand)
-            forecast_store.start_question(cid, {"question": child_q, "territory_id": territory,
+            forecast_store.start_question(cid, {"question": child_q, "territory_id": territory, "engine": run_engine(parent),
                                                 "weeks": weeks and [weeks[0], weeks[-1]], "parent": rid}, by, model or "rules", brand)
             forecast_store.update(cid, result=_result(cid, out, model), job_status="done")
             child = out.get("report") or {}
@@ -404,7 +437,7 @@ def _follow_up(rid: str, fid: str, question: str, model: str | None, by: str) ->
         elif op == "drill":
             terr = _cut_id(plan.get("territory"))
             out = followup.drill(report, terr if terr in TERRITORY_IDS else None,
-                                 model if drill_mode() == "model" else None, db=service.DB)
+                                 model if drill_mode(model) == "model" else None, db=service.DB)
             _set_followup(rid, fid, status="done", op="drill", answer=out["answer"], chart=out.get("chart"),
                           splits=out.get("splits"), territory=out.get("territory"))
         elif op == "chart":
@@ -470,7 +503,7 @@ def ask_followup(run_id: str, payload: ForecastFollowup, response: Response, who
     record = _record(run_id, p)
     if record.get("kind") != "question" or record.get("job_status") != "done":
         raise HTTPException(status_code=409, detail="Follow-ups need a finished question run.")
-    model = question_model()
+    engine, model = engine_model(run_engine(record))  # a follow-up uses the engine its question was asked with
     with _FOLLOWUP_LOCK:
         record = forecast_store.get(run_id)
         followups = record.get("followups", [])
@@ -483,7 +516,7 @@ def ask_followup(run_id: str, payload: ForecastFollowup, response: Response, who
         forecast_store.hold(f"{run_id}/{fid}")
     threading.Thread(target=_run_followup, args=(run_id, fid, payload.question, model, rbac.pseudonym(p.sub)),
                      daemon=True, name=f"forecast-followup-{run_id}-{fid}").start()
-    store.record_event("forecast_followup", **_who(p, role), forecast_run_id=run_id, engine=model or "rules")
+    store.record_event("forecast_followup", **_who(p, role), forecast_run_id=run_id, engine=engine)
     return views.forecast_record(record, rbac.view_for(role, "analyst"))
 
 
@@ -499,6 +532,7 @@ def status(response: Response, p: rbac.Principal = Depends(rbac.require_user)) -
     return {
         "lane": "forecast", "available": rbac.lane_available("forecast"), "engine": engine_mode(),
         "question_engine": question_model() or "rules", "investigator": investigator_mode(),
+        "engines": {"scripted": True, "agent": question_model() is not None},
         "role": role.name if role else None, "persona": role.persona if role else None,
         "label": role.label if role else None, "views": list(role.views) if role else [], "writer": _writer_info(),
         "actions": list(role.actions) if role else [],
@@ -538,7 +572,8 @@ async def context(response: Response, who=Forecast) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     # The Briefing release lists the eight territories; Forecast also runs the national total, first.
     return {"territory_ids": ["NATIONAL", *release.territory_ids], "available_weeks": [d.isoformat() for d in release.available_weeks],
-            "latest_week": release.latest_week.isoformat(), "metric": "TRx", "brand": f"{FORECAST_BRAND} {PRODUCTS[FORECAST_BRAND]}"}
+            "latest_week": release.latest_week.isoformat(), "metric": "TRx", "brand": f"{FORECAST_BRAND} {PRODUCTS[FORECAST_BRAND]}",
+            "engines": ["scripted", *(["agent"] if question_model() else [])]}
 
 
 def _who(p: rbac.Principal, role: rbac.Role) -> dict:

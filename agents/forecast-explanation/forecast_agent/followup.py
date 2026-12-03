@@ -9,7 +9,6 @@ A model, when one is configured, only chooses the operation and its arguments th
 Without a model, keyword rules choose. Either way no figure comes from a model."""
 from __future__ import annotations
 
-import asyncio
 import re
 from typing import Annotated
 
@@ -76,7 +75,7 @@ def route_with_model(question: str, parent: dict, spec: str) -> dict | None:
 
     from pharmagentics.llm import chat_client
 
-    from .models import options
+    from .models import options, run_closing
 
     picked: dict = {}
 
@@ -97,7 +96,7 @@ def route_with_model(question: str, parent: dict, spec: str) -> dict | None:
         return "Done. Stop."
 
     @tool
-    def chart(kind: Annotated[str, "A chart id the report offers: " + ", ".join(parent.get("charts") or {}) or "none"]) -> str:
+    def chart(kind: Annotated[str, "One of the chart ids listed under Charts in the message"]) -> str:
         """Show one of the report's charts."""
         picked.update(op="chart", kind=kind if kind in (parent.get("charts") or {}) else chart_kind(question, parent))
         return "Done. Stop."
@@ -117,13 +116,16 @@ def route_with_model(question: str, parent: dict, spec: str) -> dict | None:
     context = (f"Report question: {parent.get('question')}\nScope: {parent.get('territory_id')} from {parent.get('week_start')} "
                f"for {parent.get('window_weeks')} weeks.\nEpisodes: " +
                "; ".join(f"{c['id']} {c['label']} ({c['status']})" for c in parent.get("candidates", [])) +
-               f"\nTerritory ids: {', '.join(S.TERRITORIES)}, NATIONAL.")
-    agent = Agent(client=chat_client(spec), name="followup_router", default_options=options(spec),
+               f"\nTerritory ids: {', '.join(S.TERRITORIES)}, NATIONAL."
+               f"\nCharts: {', '.join(parent.get('charts') or {}) or 'none'}.")
+    # The chart ids go in the message, not the tool's annotation: annotations are strings here (postponed), so one that
+    # reads `parent` cannot be resolved when the tool's schema is built
+    agent = Agent(client=(client := chat_client(spec)), name="followup_router", default_options=options(spec),
                   instructions="An analyst asks a follow-up about a forecast-miss report. Call exactly one tool that "
                                "does what they ask, then stop. Never answer with numbers yourself.",
                   tools=[rerun, explain, weekly, chart, split_gap])
     try:
-        asyncio.run(asyncio.wait_for(agent.run(context + "\n\nFollow-up: " + question), timeout=180))
+        run_closing(client, agent.run(context + "\n\nFollow-up: " + question), 180)
     except Exception:  # noqa: BLE001 - the rules route instead
         return None
     return picked or None

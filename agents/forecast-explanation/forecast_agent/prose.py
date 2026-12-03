@@ -4,7 +4,6 @@ token, leaves out the residual, adds a driver or territory the report does not n
 action, or uses a term the project bans. The action and new-driver checks follow feagent/writer.py."""
 from __future__ import annotations
 
-import asyncio
 import os
 import re
 from typing import Annotated
@@ -103,7 +102,7 @@ def write_summary(w, parts: list[dict], spec: str) -> tuple[str | None, str]:
 
     from pharmagentics.llm import chat_client
 
-    from .models import options
+    from .models import options, run_closing
 
     tokens, allowed = facts(w, parts)
     got: dict = {}
@@ -117,10 +116,10 @@ def write_summary(w, parts: list[dict], spec: str) -> tuple[str | None, str]:
     lines = "\n".join(f"{t['token']} = {t['means']}" for t in tokens)
     task = (f"Report on {allowed['scope']['brand']}, {allowed['scope']['where']}, {allowed['scope']['period']}.\n"
             f"Facts (token = meaning):\n{lines}")
-    agent = Agent(client=chat_client(spec), name="summary_writer", instructions=PROMPT, tools=[submit_summary],
+    agent = Agent(client=(client := chat_client(spec)), name="summary_writer", instructions=PROMPT, tools=[submit_summary],
                   default_options=options(spec))
     try:
-        asyncio.run(asyncio.wait_for(agent.run(task), timeout=WRITE_SECONDS))
+        run_closing(client, agent.run(task), WRITE_SECONDS)
     except Exception:  # noqa: BLE001 - the code summary stands
         return None, "model_error"
     text = " ".join(str(got.get("text") or "").split())

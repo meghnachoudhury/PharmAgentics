@@ -134,10 +134,10 @@ def test_live_reads_each_piece_from_the_paths_it_is_built_from():
     assert {"src", "frontend", "Dockerfile"} <= set(gcp.APP_PATHS)
 
 
-def test_the_hosted_forecast_lane_is_code_only_until_the_designs_are_set():
-    """The site has no Ollama for local Qwen, so the Forecast lane runs without a model there (2026-12-03); `gcp.py
-    app` sets it explicitly, so a key in the environment never switches the model by itself."""
+def test_the_hosted_forecast_agent_engine_follows_the_briefing_agents_model():
+    """The hosted app sets no Forecast model: with the Anthropic key, the Forecast Agent engine runs on the Briefing
+    agent's model (Haiku); a FORECAST_AGENT_MODEL left on the service would override that (2026-12-03)."""
     import inspect
 
-    assert gcp.FORECAST_MODEL == "rules"
-    assert 'f"FORECAST_AGENT_MODEL={FORECAST_MODEL}"' in inspect.getsource(gcp.app)
+    assert "FORECAST_AGENT_MODEL" not in inspect.getsource(gcp.app)
+    assert gcp.AGENT_MODEL == "anthropic:claude-haiku-5-5"

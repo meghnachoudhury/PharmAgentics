@@ -4,7 +4,6 @@ split by payer channel, prescriber specialty and, when one channel stands out, b
 conclusion in words. A split says where a gap sits, never why."""
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import threading
@@ -45,7 +44,7 @@ def run_model(case: Case, spec: str, terrs: list[str] | None = None) -> dict:
 
     from pharmagentics.llm import chat_client
 
-    from .models import options
+    from .models import options, run_closing
 
     terrs = terrs if terrs is not None else targets(case)
     stats = {"calls": 0, "fallback": None}
@@ -87,13 +86,13 @@ def run_model(case: Case, spec: str, terrs: list[str] | None = None) -> dict:
 
     brief = json.dumps({"territories_to_split": terrs,
                         "their_gap_beyond_peers_trx": {r["territory"]: r["beyond_peers"] for r in case.screen() if r["territory"] in terrs}})
-    agent = Agent(client=chat_client(spec), name="gap_locator", default_options=options(spec), tools=[split, conclude],
+    agent = Agent(client=(client := chat_client(spec)), name="gap_locator", default_options=options(spec), tools=[split, conclude],
                   instructions="Each territory listed missed beyond the other territories with no driver found. Find where "
                                "its gap sits: split it by channel and by specialty; when one channel is concentrated, split "
                                "that channel by plan. Small cells are noisy. Then call conclude once per territory, in words "
                                "only, saying where the gap sits; never claim a cause. Do not repeat a split.")
     try:
-        asyncio.run(asyncio.wait_for(agent.run("Locate these gaps.\n" + brief), timeout=DRILL_SECONDS))
+        run_closing(client, agent.run("Locate these gaps.\n" + brief), DRILL_SECONDS)
     except Exception as exc:  # noqa: BLE001 - the rules split what is left
         stats["fallback"] = type(exc).__name__
     done = {s["territory"] for s in case.splits}

@@ -32,7 +32,7 @@ import {
 import {
   addReportRun, askFollowup, askForecast, forecastContext, createReport, draftReport, listReports, openReport, pinFollowup,
   removeReportRun, restoreReportVersion, reviewReport, submitReport, unpinFollowup, type ReportSummary, type ReportView, forecastScope, listForecasts, openForecast, reviewForecast, submitForecast,
-  type ForecastContext, type ForecastRun, type ForecastScope, type ForecastSummary,
+  type ForecastContext, type ForecastEngine, type ForecastRun, type ForecastScope, type ForecastSummary,
 } from "./agent/forecastApi"
 
 // The backend implements a scripted WEEKLY BRIEF with role-based views (core-007). The server
@@ -493,7 +493,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
   return <div className="space-y-4 pa-sequence">
     <article className="pa-panel rounded-xl border border-rule bg-sheet p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-muted">
-        <span>{forecastReviewLabel(run.review_status)}{analystView && report.investigator_mode ? ` · ${ENGINE_LABEL(report.investigator_mode)}` : ""}{analystView && report.summary_by === "model" ? " · summary worded by the model" : ""}</span>
+        <span>{forecastReviewLabel(run.review_status)}{analystView && (run.engine_choice || report.investigator_mode) ? ` · ${run.engine_choice ? (run.engine_choice === "agent" ? "Agent" : "Scripted") + (report.investigator_mode?.startsWith("agent") ? " · model investigation" : "") : ENGINE_LABEL(report.investigator_mode)}` : ""}{analystView && report.summary_by === "model" ? " · summary worded by the model" : ""}</span>
         <ClassLabel tab={`forecast.view.${run.view}`}/>
       </div>
       {report.question && <p className="mt-3 text-sm text-muted" style={{viewTransitionName: RUN_TITLE}}>“{report.question}”</p>}
@@ -601,6 +601,11 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
   const [selected,setSelected] = useState<ForecastRun | null>(null)
   const [context,setContext] = useState<ForecastContext | null>(null)
   const [question,setQuestion] = useState("")
+  // Scripted (code only) or Agent (a language model reads, words, routes follow-ups and drafts the report; code computes
+  // every number), as the Briefing lane's engines. Scripted is the default, as there; Agent only when the server has a model.
+  const [engine,setEngine] = useState<ForecastEngine>("scripted")
+  const agentOffered = !!context?.engines?.includes("agent")
+  const chosen: ForecastEngine = engine === "agent" && agentOffered ? "agent" : "scripted"
   const [scope,setScope] = useState<ForecastScope | null>(null)
   const [territory,setTerritory] = useState<string>("")
   const [weekFrom,setWeekFrom] = useState("")
@@ -629,10 +634,10 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
   // Step one reads the question into a scope card; step two runs the investigation on the (possibly edited) scope.
   // The brand comes from the Overview (Lipidara or Cardiovela); a typed question or an example is Cardiovela's.
   const [brand,setBrand] = useState<string | null>(null)
-  const readScope = async (q: string, b = brand) => { setBusy(true); setError(null); try { const sc = await forecastScope({question: q, brand_id: b}); setScope(sc); setIntent(sc.intent); setTerritory(sc.territory); setWeekFrom(sc.weeks[0] ?? ""); setWeekTo(sc.weeks[sc.weeks.length - 1] ?? "") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
+  const readScope = async (q: string, b = brand) => { setBusy(true); setError(null); try { const sc = await forecastScope({question: q, brand_id: b, engine: chosen}); setScope(sc); setIntent(sc.intent); setTerritory(sc.territory); setWeekFrom(sc.weeks[0] ?? ""); setWeekTo(sc.weeks[sc.weeks.length - 1] ?? "") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   const onAsk = async (event: React.FormEvent) => { event.preventDefault(); if (question.trim().length >= 3) await readScope(question.trim()) }
   // The confirmed scope always travels with the question, so the run uses exactly what the analyst saw.
-  const investigate = async () => { if (!scope) return; setBusy(true); setError(null); try { setSelected(await askForecast({question: scope.question, territory_id: territory, week_from: weekFrom || null, week_to: weekTo || null, intent: intent || null, brand_id: scope.brand_id ?? null})); setScope(null); await refresh() } catch(e) { setError(message(e)) } finally { setBusy(false) } }
+  const investigate = async () => { if (!scope) return; setBusy(true); setError(null); try { setSelected(await askForecast({question: scope.question, territory_id: territory, week_from: weekFrom || null, week_to: weekTo || null, intent: intent || null, brand_id: scope.brand_id ?? null, engine: chosen})); setScope(null); await refresh() } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   const pin = async (followupId: string, on: boolean) => { if (!selected) return; setError(null); try { setSelected(await (on ? pinFollowup : unpinFollowup)(selected.forecast_run_id, followupId)) } catch(e) { setError(message(e)) } }
   const toReport = async () => { if (!selected) return; setBusy(true); setError(null); try { const v = await createReport({run_id: selected.forecast_run_id}); pendingReport = v.id; onSection("reports") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   useEffect(()=>{ if (pendingRun && section === "workbench") { const id = pendingRun; pendingRun = null; void open(id) } }, [section])
@@ -690,19 +695,31 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
       <form onSubmit={onAsk} className={`${PANEL} space-y-4 p-6`}>
         <label className={LABEL}>Your question<textarea value={question} onChange={e=>{ setQuestion(e.target.value); setScope(null) }} disabled={busy} rows={2} maxLength={400} placeholder={`e.g. Why did we miss forecast in the week of ${labelWeek("2026-08-24")}?`} className={`${FIELD} mt-0.5`}/></label>
         <div className="flex flex-wrap gap-2">{forecastExamples().map(q=><button key={q} type="button" disabled={busy} onClick={()=>{ setQuestion(q); setBrand(null); void readScope(q, null) }} className="rounded-lg border border-edge px-3 py-1.5 text-xs text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-60">{q}</button>)}</div>
+        <fieldset disabled={busy}><legend className="mb-1.5 text-xs font-medium text-muted">Engine</legend>
+          <div className="divide-y divide-rule rounded-lg border border-rule">
+            {([["scripted", "Scripted", "A few seconds. Code reads the question, investigates and writes the answer and the report."],
+               ["agent", "Agent", "Under a minute. A language model reads the question, words the answer, picks charts, handles follow-ups and drafts and revises the report. Code computes every number and checks every sentence."]] as const).map(([key, label, note]) => {
+              const off = key === "agent" && !agentOffered
+              return <label key={key} className={`flex items-start gap-3 px-4 py-3 transition-colors ${off ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-paper/50"}`}>
+                <input type="radio" name="forecast-engine" checked={chosen === key} disabled={off} onChange={()=>{ setEngine(key); setScope(null) }} className="mt-1"/>
+                <span><span className={`block text-sm ${chosen === key ? "text-ink" : "text-muted"}`}>{label}</span><span className="block text-xs text-muted">{off ? "Not available right now: no language model is connected." : note}</span></span>
+              </label> })}
+          </div>
+        </fieldset>
         {!scope && <div className="flex justify-end border-t border-rule pt-4"><button type="submit" disabled={busy || question.trim().length < 3} className={BTN}>{busy ? "Reading…" : "Read my question"}</button></div>}
       </form>
       {scope && <section className={`${PANEL} space-y-4 p-6 pa-rise`}>
         <div><h3 className="text-sm font-semibold">Check what will be investigated</h3><p className="mt-1 text-xs text-muted">Check the scope before anything runs. Change what the question asks, the territory or the weeks if this is not what you meant.</p></div>
         {scope.out_of_scope ? <Notice tone="warn">{scope.out_of_scope}</Notice> : <>
           <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[120px_1fr]">
+            <dt className="text-muted">Engine</dt><dd>{scope.engine === "agent" ? "Agent" : "Scripted"}</dd>
             <dt className="text-muted">Read by</dt><dd>{scope.read_by === "model" ? "the language model, with every field checked by code" : "code, from the wording of the question"}</dd>
-            <dt className="text-muted">Period</dt><dd>{scope.period} · {scope.n_weeks} week{scope.n_weeks === 1 ? "" : "s"}</dd>
+            <dt className="text-muted">Period</dt><dd>{longDates(scope.period)} · {scope.n_weeks} week{scope.n_weeks === 1 ? "" : "s"}</dd>
             {scope.brand_name && <><dt className="text-muted">Brand</dt><dd>{scope.brand_name}</dd></>}
             <dt className="text-muted">Where</dt><dd>{scope.territory_name}</dd>
             <dt className="text-muted">Investigation</dt><dd>{scope.investigator === "model" ? "the model investigates (comparison arm)" : "the rules investigate; code computes every number"}</dd>
           </dl>
-          {!!scope.notes.length && <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">{scope.notes.map(n=><li key={n}>{n}</li>)}</ul>}
+          {!!scope.notes.length && <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">{scope.notes.map(n=><li key={n}>{longDates(n)}</li>)}</ul>}
           <label className={LABEL}>The question asks<select value={intent} onChange={e=>setIntent(e.target.value)} disabled={busy} className={FIELD}>{FORECAST_INTENTS.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
           <div className="grid gap-4 sm:grid-cols-3">
             <label className={LABEL}>Territory<select value={territory} onChange={e=>setTerritory(e.target.value)} disabled={!context || busy} className={FIELD}>{(context?.territory_ids ?? [scope.territory]).map(id=><option key={id} value={id}>{labelTerritory(id)}</option>)}</select></label>

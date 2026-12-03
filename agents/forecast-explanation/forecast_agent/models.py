@@ -3,6 +3,8 @@ between steps, so a question does not pay the load time again, and use a context
 tokens), larger only when a long report prompt needs it. Hosted models get the shared defaults unchanged."""
 from __future__ import annotations
 
+import asyncio
+import inspect
 import os
 
 from pharmagentics.llm import chat_options
@@ -22,3 +24,27 @@ def options(spec: str, prompt_chars: int = 0) -> dict:
             ctx *= 2
         opts.update(num_ctx=min(ctx, MAX_CTX), keep_alive=KEEP_ALIVE)
     return opts
+
+
+def run_closing(client, coro, seconds: float):
+    """Run one model call on its own event loop, with a wall-clock cap, and close the model client before that loop
+    ends. A hosted client (Haiku) left open is closed later by the garbage collector on a dead loop, which logs
+    "Event loop is closed" on every call."""
+    async def go():
+        try:
+            return await asyncio.wait_for(coro, timeout=seconds)
+        finally:
+            await close_client(client)
+    return asyncio.run(go())
+
+
+async def close_client(client) -> None:
+    close = getattr(client, "close", None)
+    if close is None:
+        return
+    try:
+        done = close()
+        if inspect.isawaitable(done):
+            await done
+    except Exception:  # closing is tidying up; it never fails an answer
+        pass
