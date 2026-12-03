@@ -78,6 +78,11 @@ The team sees, per system, whether it accepts the drivers that act in a window a
 - **FR-010**: Both arms MUST be scored on the golden set and on driver recovery, and a merge MUST pass `eval gate` against the previous Forecast run.
 - **FR-016** *(review 2026-11-22)*: Any scope or argument a model chooses MUST be checked by code before it reaches a query. A follow-up rerun's territory MUST be a territory id, a territory name or NATIONAL, and its weeks MUST be dates inside the release (snapped to Monday weeks); otherwise the follow-up answers in words and runs nothing. The engine MUST refuse an unknown cut, a week that is not an ISO date, and a plan split's payer channel that the data does not hold.
 - **FR-017** *(review 2026-11-22)*: Work that runs after the response (an investigation, a follow-up, a report draft) MUST NOT stay "running" for ever. Work that no thread in the app holds and that has been silent for two minutes, or any that has been silent for an hour, MUST show as failed with a message to ask again, and asking again MUST start it again. Every change to a stored run MUST read, change and save it under one lock, so a background save never overwrites a review.
+- **FR-018** *(UAT review 2026-11-27, C-7)*: An answer that attributes nothing (paused attribution, or out of scope) MUST NOT offer a report. The server MUST refuse to create one (409). The answer MUST NOT show the verification line, and it MUST offer only follow-ups that fit it: week by week, or the same question elsewhere. Follow-up suggestions about drivers or control territories MUST appear only when the answer holds drivers or comparisons.
+- **FR-019** *(UAT review 2026-11-27, C-2, C-6)*: The question reader and the follow-up router MUST read dates as the app prints them ("Aug 24, 2026", "24 Aug 2026", "8/24/2026") as they read ISO dates. Such a question counts as clear and needs no model. Sample questions and the Overview's question MUST print weeks in the reader's date setting.
+- **FR-020** *(UAT review 2026-11-27, C-11, C-12)*: No model or vendor name MAY appear on the Forecast screens. Which engine investigated MUST show in the analyst view only.
+- **FR-021** *(core-010, 2026-11-29)*: Every Forecast route MUST require a grant for a brand with a forecast series (today Cardiovela, BXA). Every run and report MUST store its brand: a rerun takes its parent's brand, and a report takes the brand of the run it starts from. Every read, list, follow-up, pin, review and vote MUST check the stored brand against the account's grants. A record of an ungranted brand MUST read as not found (404) and be left out of lists. A report MUST cover one brand. Records saved before the brand was stored count as Cardiovela's. The brand MUST be one setting (`forecast_agent/sql.py`, from `tools/brands.FORECAST_BRANDS`) that every query, sentence and prompt uses. A question MAY name a brand with no forecast series (Lipidara today, from the Overview); it then finishes at once, says so in words with no figure, and is stored under that brand (core-010, 2026-12-02).
+- **FR-022** *(2026-12-03)*: The hosted app MUST run the Forecast lane with no model (`FORECAST_AGENT_MODEL=rules`, set by `deploy/gcp.py`) until the designs are set; local Docker runs use Qwen 3 4B. Without a model, the screens MUST NOT offer what needs one. The report page MUST say how to change a code-drafted report (pin or unpin; it redrafts itself) and MUST NOT show a revision box.
 
 ### Key Entities
 
@@ -86,6 +91,7 @@ The team sees, per system, whether it accepts the drivers that act in a window a
 - **Comparison**: method, weeks, controls, effect, statistics, flags, robustness.
 - **Decision**: who (code, rules, agent, analyst), action, target, reason in words.
 - **Follow-up**: question, operation, answer, linked run.
+- **Run** and **Report**: each stores its `brand_id` (FR-021).
 
 ## Success Criteria *(mandatory)*
 
@@ -98,4 +104,5 @@ The team sees, per system, whether it accepts the drivers that act in a window a
 
 - The driver-recovery labels in `eval/labels/forecast_drivers.yaml` come from the user stories, not the private answer key, and stay a draft until Alvin and Sienna confirm them. [NEEDS CLARIFICATION: which golden cases also score driver recovery (open item for Alvin)]
 - The form engine (`feagent/`, `POST /api/forecast/runs`) stays until Alvin agrees to retire it. [NEEDS CLARIFICATION: retire the form engine, or keep it as an ablation (open item for Alvin)]
+- A Lipidara (BXC) forecast series is not in this release. When it is, the steps are in `docs/handoffs/2026-11-29-forecast-brand-access.md`; who produces the series is still for Alvin and Michael to agree.
 - The Briefing-to-Forecast handoff is out of scope here. [NEEDS CLARIFICATION: handoff contract with the Briefing lane (System Architecture section 5)]

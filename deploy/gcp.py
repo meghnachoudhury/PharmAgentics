@@ -51,6 +51,10 @@ SA = {"app": "pa-app", "kc": "pa-keycloak", "deployer": "pa-deployer", "agent": 
 SECRETS = {"session": "pa-session-secret", "client": "pa-oidc-client-secret", "realm": "pa-keycloak-realm",
            "worker": "pa-worker-token", "anthropic": "pa-anthropic-key"}
 AGENT_MODEL = "anthropic:claude-haiku-5-5"  # the app's built-in agent worker (core-007 FR-032)
+# The Forecast lane's language model on the hosted app. "rules" is code only: the site has no Ollama for the team's
+# local Qwen 3 4B, and Alvin and Sienna keep the hosted lane code-only until the designs are set (2026-12-03). To
+# switch, name a model here (e.g. AGENT_MODEL) and run `gcp.py app`; CI deploys keep whatever this last set.
+FORECAST_MODEL = "rules"
 APIS = ["run.googleapis.com", "artifactregistry.googleapis.com", "secretmanager.googleapis.com",
         "iam.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com",
         "cloudresourcemanager.googleapis.com", "billingbudgets.googleapis.com", "storage.googleapis.com"]
@@ -452,7 +456,8 @@ def app(c: Ctx, image: str | None = None) -> None:
          "--set-env-vars=" + ",".join([
              "PHARMAGENTICS_AUTH=oidc", f"PHARMAGENTICS_OIDC_ISSUER={c.url(KC)}/realms/pharmagentics",
              "PHARMAGENTICS_OIDC_CLIENT_ID=pharmagentics-app", f"PHARMAGENTICS_STATE_BUCKET={c.bucket}",
-             *([f"PHARMAGENTICS_AGENT_MODEL={AGENT_MODEL}"] if builtin else []), *cloud_env(c)]),
+             *([f"PHARMAGENTICS_AGENT_MODEL={AGENT_MODEL}"] if builtin else []), f"FORECAST_AGENT_MODEL={FORECAST_MODEL}",
+             *cloud_env(c)]),
          f"--set-secrets=PHARMAGENTICS_SESSION_SECRET={SECRETS['session']}:latest,"
          f"PHARMAGENTICS_OIDC_CLIENT_SECRET={SECRETS['client']}:latest,"
          f"PHARMAGENTICS_WORKER_TOKEN={SECRETS['worker']}:latest"

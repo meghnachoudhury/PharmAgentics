@@ -366,10 +366,12 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
     {!r.sections.length && !drafting && <p className="text-sm text-muted">No draft yet.</p>}
     {r.sections.map((sec,i)=><section key={i} className="pa-panel rounded-xl border border-rule bg-sheet p-6">{sec.title && <h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3>}<SectionText text={sec.text} charts={r.charts} kpis={r.kpis} passages={r.blocks}/></section>)}
     {editable && <section className={`${PANEL} space-y-3 p-5`}>
-      <form onSubmit={e=>{ e.preventDefault(); const t = instruction.trim(); if (t) void act(async()=>{ const v = await draftReport(id, t); setInstruction(""); return v }) }} className="flex flex-col gap-2 sm:flex-row">
-        <input value={instruction} onChange={e=>setInstruction(e.target.value)} maxLength={500} disabled={busy || drafting || !r.model} placeholder={r.model ? "Ask for a revision, e.g. shorter, lead with the Southeast, put the chart first" : "Revising by request needs a language model on the server"} className={`${FIELD} flex-1`}/>
-        <button type="submit" disabled={busy || drafting || !r.model || !instruction.trim()} className={BTN2}>Revise</button>
-      </form>
+      {/* Without a language model (the hosted site, by choice until the design is set) the report is code's draft: say
+          how to change it instead of showing a revision box that cannot be used */}
+      {r.model ? <form onSubmit={e=>{ e.preventDefault(); const t = instruction.trim(); if (t) void act(async()=>{ const v = await draftReport(id, t); setInstruction(""); return v }) }} className="flex flex-col gap-2 sm:flex-row">
+        <input value={instruction} onChange={e=>setInstruction(e.target.value)} maxLength={500} disabled={busy || drafting} placeholder="Ask for a revision, e.g. shorter, lead with the Southeast, put the chart first" className={`${FIELD} flex-1`}/>
+        <button type="submit" disabled={busy || drafting || !instruction.trim()} className={BTN2}>Revise</button>
+      </form> : <p className="text-sm text-muted">Code drafts this report from what is pinned. To change what it covers, pin or unpin findings on the question; the report redrafts itself.</p>}
       {!!r.versions?.length && <details><summary className="cursor-pointer text-xs text-muted">Versions ({r.versions.length})</summary><ol className="mt-2 space-y-1 text-xs">{[...r.versions].reverse().map(v=><li key={v.n} className="flex flex-wrap items-baseline justify-between gap-2"><span><span className="tabular-nums">{v.n}</span> · {v.author} · {v.instruction ?? "first draft"}</span>{v.n !== r.version && <button type="button" disabled={busy || drafting} onClick={()=>void act(()=>restoreReportVersion(id, v.n))} className="text-primaryink hover:underline">Restore</button>}</li>)}</ol></details>}
       <div className="flex justify-end border-t border-rule pt-4"><button type="button" disabled={busy || drafting || !r.version || !!r.stale} onClick={()=>void act(()=>submitReport(id))} className={BTN}>Submit to Brand Manager</button></div>
     </section>}
@@ -441,7 +443,7 @@ function ForecastReports({me, onOpenRun, onEditing, onShowing}: {me: Me, onOpenR
   const part = (title: string, xs: Entry[], empty: string, note?: string) => <section><h3 className="text-sm font-semibold">{title}</h3>{note && <p className="mt-0.5 text-xs text-muted">{note}</p>}{rows === null || runs === null ? <div className="mt-2"><ListSkeleton/></div> : xs.length ? list(xs) : <p className="mt-2 text-sm text-muted">{empty}</p>}</section>
   return <div className="space-y-8">
     {all.error && <Notice tone="error" role="alert">{all.error}</Notice>}
-    {analyst && <p className="text-sm text-muted">A report starts from a question: investigate it under New explanation, pin the follow-ups you want, then choose Create report. The model drafts from everything pinned, you ask for revisions, and code checks every number before the Brand Manager sees it.</p>}
+    {analyst && <p className="text-sm text-muted">A report starts from a question: investigate it under New explanation, pin the follow-ups you want, then choose Create report. It is drafted from everything pinned and redrafts when the pins change; code checks every number before the Brand Manager sees it.</p>}
     {part("Approved", of("approved"), "Nothing approved yet. Reports and questions appear here once the Brand Manager approves them.", "What leadership sees: reports and questions the Brand Manager approved.")}
     {part("Needs you", needs, analyst ? "Nothing needs you. A question you investigate or a report you create stays here until you submit it." : "Nothing is waiting for your review.")}
     {part(analyst ? "With the reviewer" : "With the analyst", other, analyst ? "Nothing is waiting for approval." : "Nothing is back with the analyst.")}
@@ -501,7 +503,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
       {!running && report.forecast_trx !== null && report.forecast_trx !== undefined && <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{[["Forecast",report.forecast_trx],["Actual",report.actual_trx],["Miss",report.variance_trx]].map(([label,value],i)=><div key={String(label)} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value as number | null)} text={formatNumber(value as number | null)}/></dd></div>)}</dl>}
       {!running && report.summary && report.summary.trim() !== report.headline.trim() && <p className="mt-4 text-sm leading-relaxed">{report.summary.startsWith(report.headline) ? report.summary.slice(report.headline.length).trim() : report.summary}</p>}
       {running && <div className="mt-4 space-y-3">
-        <p className="text-sm text-muted">Working for {elapsed} s. Steps appear as they finish; every number is computed by code. The steps marked "with the model" take the longest.</p>
+        <p className="text-sm text-muted">Working for {elapsed} s. Steps appear as they finish; every number is computed by code.{run.progress?.some(s=>s.result === "with the model") ? ' The steps marked "with the model" take the longest.' : ""}</p>
         {analystView && !!run.progress?.length && <StepList progress={run.progress}/>}
       </div>}
     </article>
