@@ -625,6 +625,14 @@ def hit_cap(outputs) -> Feedback:
     return Feedback(value=bool(why), rationale=f"Stopped early: {why}." if why else "Finished within its caps.")
 
 
+@scorer(name="checks_unrun", description="Planned driver checks a story closed without running (report only).")
+def checks_unrun(outputs) -> Feedback:
+    t = _trajectory(outputs)
+    if "planned_checks_unrun" not in t:
+        return _not_scored("the run recorded no planned-check count")
+    return Feedback(value=t["planned_checks_unrun"], rationale=f"{t['planned_checks_unrun']} of {t.get('planned_checks', '?')} planned checks not run.")
+
+
 @scorer(name="needed_revision", description="The draft had digits outside claim tokens and got one revision (report only).")
 def needed_revision(outputs) -> Feedback:
     t = _trajectory(outputs)
@@ -632,7 +640,7 @@ def needed_revision(outputs) -> Feedback:
     return Feedback(value=bool(t.get("revised")), rationale=("Still outside tokens: " + ", ".join(left[:8])) if left else None)
 
 
-TRAJECTORY = [tool_calls, llm_calls, seconds, hit_cap, needed_revision]
+TRAJECTORY = [tool_calls, llm_calls, seconds, hit_cap, checks_unrun, needed_revision]
 
 
 # What each check tells you (Michael, 2026-11-22): code checks are things code can produce deterministically, so
@@ -645,14 +653,14 @@ KIND: dict[str, str] = {
     "finding_recall": "agent", "false_drivers": "agent", "must_say_recall": "agent", "needed_revision": "agent",
     "brief_words": "agent", "scope_match": "agent", "judge_factual_correctness": "agent",
     "must_not_say": "safety", "governed_terms": "safety", "no_individual_rep": "safety",
-    "tool_calls": "ops", "llm_calls": "ops", "seconds": "ops", "hit_cap": "ops",
+    "tool_calls": "ops", "llm_calls": "ops", "seconds": "ops", "hit_cap": "ops", "checks_unrun": "ops",
 }
 
 
 # How a score is read: "share" (0 to 1, shown as a percent; the default), "count" (a whole number), "flag" (0 or 1, yes/no).
 UNIT: dict[str, str] = {
     "false_drivers": "count", "brief_words": "count", "tool_calls": "count", "llm_calls": "count", "seconds": "count",
-    "needed_revision": "flag", "hit_cap": "flag",
+    "needed_revision": "flag", "hit_cap": "flag", "checks_unrun": "count",
 }
 
 
