@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 import mlflow
 
 from .cases import Case, golden_fingerprint, load_cases
+from . import heldout as ho
+from .heldout import is_heldout
 from .paths import EXPERIMENT
 from .run import aggregate_parent, configure, extra_metrics, input_key, print_summary
 from .scorers import DETERMINISTIC, EVIDENCE, REPORT_ONLY, TRAJECTORY
@@ -66,15 +68,29 @@ def _case_for(cases: list[Case], inputs: dict) -> Case | None:
     return hits[0] if hits else None
 
 
-def load_run(run_id: str, uri: str | None = None, experiment: str = EXPERIMENT) -> StoredRun:
-    """A run's answers, read from its traces and matched to the current cases. A child (rerun) id reads its parent."""
+def load_run(run_id: str, uri: str | None = None, experiment: str = EXPERIMENT, heldout: bool = False,
+             opening: str = "rescore") -> StoredRun:
+    """A run's answers, read from its traces and matched to the current cases. A child (rerun) id reads its parent.
+
+    A held-out run is read only with `heldout=True` and a dev run only without it, so the two never mix (core-006
+    FR-008). The held-out cases come from the store, and reading them is logged as an opening of kind `opening`."""
     configure(uri, experiment)
     client = mlflow.MlflowClient()
     run = client.get_run(run_id)
     if run.data.tags.get("mlflow.parentRunId"):
         run = client.get_run(run.data.tags["mlflow.parentRunId"])
     lane = run.data.params.get("lane", "all")
-    cases = load_cases(None if lane == "all" else lane, brand="all")
+    if is_heldout(run.data.tags) != heldout:
+        raise SystemExit(f"{run.info.run_id[:12]} is a {'held-out' if is_heldout(run.data.tags) else 'dev'} run; "
+                         + ("pass --heldout to read it (the opening is logged)." if is_heldout(run.data.tags)
+                            else "--heldout reads held-out runs only."))
+    if heldout:
+        brand = _brand_of(run.data.params)
+        cases = ho.load_cases(None if lane == "all" else lane, brand=brand)
+        ho.record_opening(opening, system=run.data.tags.get("system", ""), model=None, cases=len(cases), run_id=run.info.run_id,
+                          lane=lane, brand=brand)
+    else:
+        cases = load_cases(None if lane == "all" else lane, brand="all")
     reruns: list[Rerun] = []
     unmatched: list[str] = []
     for i, child in enumerate(_children(client, run), 1):
@@ -118,25 +134,26 @@ def has_sections(source: StoredRun) -> tuple[int, int]:
     return sum(bool(o.get("sections")) for o in answers), len(answers)
 
 
-def rescore(run_id: str, uri: str | None = None, experiment: str = EXPERIMENT) -> str:
-    """Score a stored run's answers again; log a new run of the same system tagged `rescored_from`. Returns its run ID."""
+def rescore(run_id: str, uri: str | None = None, experiment: str = EXPERIMENT, heldout: bool = False) -> str:
+    """Score a stored run's answers again; log a new run of the same system tagged `rescored_from`. Returns its run ID.
+    A held-out run needs `heldout=True` (`--heldout`): it reads the held-out cases, which logs an opening."""
     os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
     os.environ.setdefault("MLFLOW_GENAI_EVAL_MAX_WORKERS", "1")  # as `run`: parallel writes to the SQLite store lose traces
     os.environ.setdefault("MLFLOW_GENAI_EVAL_SKIP_TRACE_VALIDATION", "True")
-    source = load_run(run_id, uri, experiment)
+    source = load_run(run_id, uri, experiment, heldout=heldout)
     with_sections, answers = has_sections(source)
     scorers = scorers_for(source)
     judged = {k: v for k, v in source.metrics.items() if k.startswith("judge_")}
     params = {**source.params, "rescored_from": source.run_id, "golden_version_source": source.params.get("golden_version", ""),
-              "golden_version": golden_fingerprint(None if source.lane == "all" else source.lane,
-                                                   brand=_brand_of(source.params)),
+              "golden_version": (ho.fingerprint(None if source.lane == "all" else source.lane, _brand_of(source.params)) if heldout
+                                 else golden_fingerprint(None if source.lane == "all" else source.lane, brand=_brand_of(source.params))),
               "data_version_source": source.params.get("data_version", ""), "data_version": data_fingerprint(),
               "code_version_source": source.params.get("code_version", ""), "code_version": code_version()}
     per_rerun: list[dict] = []
     with mlflow.start_run(run_name=source.run_name or f"{source.system} · {source.lane}") as parent:
         mlflow.log_params({k: v for k, v in params.items() if v != ""})
         mlflow.set_tags({"suite": "golden", "system": source.system, "lane": source.lane,
-                         "rescored_from": source.run_id, "rescored": "true"})
+                         "rescored_from": source.run_id, "rescored": "true", **({"split": ho.SPLIT} if heldout else {})})
         if source.unmatched:
             mlflow.log_text("\n".join(source.unmatched), "rescore_unmatched.txt")
         for rerun in source.reruns:
