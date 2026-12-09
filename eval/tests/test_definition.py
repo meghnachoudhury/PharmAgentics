@@ -134,7 +134,7 @@ def test_findings_may_name_a_measure_and_a_card_must_cover_it():
 def test_review_decisions_are_applied():
     """Michael, 2026-11-22: every must fact and every finding is reviewed; plan cuts, needs tags and the like-for-like restatements.
     The golden audit of 2026-12-08 changed a few labels on his group rulings (R1 to R7); those wait for his review."""
-    audit_facts = {("P4-Q2", "gl_change_pct"), ("P4-Q2", "se_change_pct"), ("P4-Q4", "national_change_pct"), ("REV-1", "se_change_pct")}
+    audit_facts = {("P4-Q2", "gl_change_pct"), ("P4-Q2", "se_change_pct"), ("P4-Q4", "national_change_pct")}
     audit_findings = {("FU-3", "new_england_feed_incomplete"), ("FU-5", "new_england_not_reportable"), ("P4-Q3", "great_lakes_promotion_lapse")}
     bxa = [c for c in BRIEFING if c.brand == "BXA"]
     assert {(c.story, f.id) for c in bxa for f in c.facts if f.role == "must" and not f.reviewed} == audit_facts
