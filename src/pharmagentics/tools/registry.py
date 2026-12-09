@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 from contextlib import contextmanager
@@ -20,6 +21,16 @@ import duckdb
 from ..tracing import finish, span
 
 DEFAULT_DB = Path(__file__).resolve().parents[3] / "local" / "pharmagentics.duckdb"
+DATABASE_VAR = "PHARMAGENTICS_DATABASE"  # names another DuckDB release for every Registry that would open the default one
+
+
+def active_database(db: Path | str = DEFAULT_DB) -> Path | str:
+    """The file a Registry opens. A call that names its own file keeps it. A call for the default file (every engine,
+    the API and the MCP server's tools default to it) opens the file `PHARMAGENTICS_DATABASE` names when it is set, so a
+    harness can point an engine, and the MCP subprocess an agent starts, at a variant release with one setting. Unset, this
+    returns `db` unchanged."""
+    other = os.environ.get(DATABASE_VAR)
+    return other if other and Path(db).resolve() == DEFAULT_DB.resolve() else db
 
 ALLOWED = {
     "reporting.v_reportable_rx", "reporting.v_weekly_rx_kpis", "reporting.v_feed_health",
@@ -144,6 +155,7 @@ class Registry:
     def __init__(self, db: Path | str = DEFAULT_DB):
         # Plain read-only: DuckDB refuses a second connection to one file with a different config, and the eval scorers
         # open the same file in this process. check_sql refuses table functions (read_csv and the like) instead.
+        db = active_database(db)
         self.con = duckdb.connect(str(db), read_only=True)
         self.data_version = data_version(self.con)
         self.evidence: list[dict] = []
