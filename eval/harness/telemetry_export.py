@@ -120,10 +120,12 @@ def _finished_runs(uri: str) -> list:
         order_by=["attributes.start_time DESC"], max_results=500)
 
 
-def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None, stores: list[Path] | None = None) -> dict:
+def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None, stores: list[Path] | None = None,
+           include_heldout: bool = False) -> dict:
     """Write the snapshot. `insights` is the dict `insights.build` returns; without it the per-case block is built from
     the SQLite store(s) behind `uri` and `stores` (the default local store when both are absent), and left out for any
-    other kind of store. `stores` adds more SQLite stores; a run found in several is counted once."""
+    other kind of store. `stores` adds more SQLite stores; a run found in several is counted once. A held-out run (tag
+    `split=holdout`) is left out unless `include_heldout`: the hosted app shows dev scores only (core-006 FR-008)."""
     missing = [str(s) for s in stores or [] if not Path(s).is_file()]
     if missing:  # MLflow would create an empty store at a mistyped path and the export would quietly lose its runs
         raise FileNotFoundError(f"No MLflow store at: {', '.join(missing)}")
@@ -136,6 +138,8 @@ def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None
         for r in _finished_runs(u):
             if r.info.run_id not in seen:
                 seen.add(r.info.run_id)
+                if r.data.tags.get("split") == "holdout" and not include_heldout:
+                    continue
                 runs.append(r)
     runs.sort(key=lambda r: r.info.start_time, reverse=True)
     parents = [_run(r) for r in runs if "mlflow.parentRunId" not in r.data.tags][:MAX_RUNS]

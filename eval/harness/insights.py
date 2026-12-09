@@ -110,6 +110,7 @@ def _read_store(path: Path) -> list[dict]:
         for rid, key, value in rows("select run_uuid, key, value from params where key in (?,?,?,?,?)", PARAM_KEYS):
             params[rid][key] = value
         child_parent = dict(rows("select run_uuid, value from tags where key = 'mlflow.parentRunId'"))
+        heldout = {rid for (rid,) in rows("select run_uuid from tags where key = 'split' and value = 'holdout'")}  # not a dev run
         errors = defaultdict(float)  # run errors (crashed cases): such a run is not a fair "last run" to compare with
         if rows("select 1 from sqlite_master where type = 'table' and name = 'metrics'"):
             for rid, value in rows("select run_uuid, value from metrics where key = 'run_errors/mean'"):
@@ -128,7 +129,7 @@ def _read_store(path: Path) -> list[dict]:
 
     parents = {}
     for rid, (name, start) in runs.items():
-        if rid in child_parent:
+        if rid in child_parent or rid in heldout:
             continue
         p = params[rid]
         parents[rid] = {"store": str(path), "run_id": rid, "system": p.get("system") or name, "start": start or 0,

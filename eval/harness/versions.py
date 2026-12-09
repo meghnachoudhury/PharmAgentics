@@ -22,9 +22,14 @@ def data_fingerprint() -> str:
     return hashlib.sha256(repr(rows).encode()).hexdigest()[:12]
 
 
-def code_version() -> str:
+def code_state() -> tuple[str, bool]:
+    """(short commit, whether the working tree has uncommitted changes)."""
     def git(*args):
         return subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True, text=True).stdout.strip()
 
-    sha = git("rev-parse", "--short", "HEAD") or "unknown"
-    return sha + ("+dirty" if git("status", "--porcelain") else "")
+    return git("rev-parse", "--short", "HEAD") or "unknown", bool(git("status", "--porcelain"))
+
+
+def code_version() -> str:
+    sha, dirty = code_state()
+    return sha + ("+dirty" if dirty else "")

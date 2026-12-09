@@ -299,7 +299,7 @@ class Case(BaseModel):
     persona: str
     category: str | None = None  # Evaluation Pack §4 taxonomy (Briefing)
     scenario: str | None = None  # TC-01 to TC-12 (Forecast); Alvin and Sienna assign
-    split: Literal["dev", "held_out"] = "dev"
+    split: Literal["dev", "holdout"] = "dev"  # holdout cases live only in the store (core-006 FR-008)
     status: Literal["draft", "frozen"] = "draft"
     question: str
     review_note: str | None = None

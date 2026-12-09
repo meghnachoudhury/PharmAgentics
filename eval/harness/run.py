@@ -35,23 +35,34 @@ def input_key(question, follow_up=None, section=None, comparison=None, brand=Non
 
 def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None = None,
               stories: list[str] | None = None, uri: str | None = None, experiment: str = EXPERIMENT,
-              artifacts: Path | None = None, model: str | None = None, brand: str = "BXA") -> str:
+              artifacts: Path | None = None, model: str | None = None, brand: str = "BXA", heldout: bool = False) -> str:
     """`brand` picks the cases: "BXA" (the default, so a run is what it was before Lipidara), "BXC", or "all". A case about
-    a brand the system cannot answer for is skipped: listed on the run, never run, never scored, never a run error."""
-    selected = load_cases(lane, stories, brand=brand)
+    a brand the system cannot answer for is skipped: listed on the run, never run, never scored, never a run error.
+
+    `heldout` runs the held-out cases from the store instead of the dev cases (core-006 FR-008), as its own system row
+    (`<system>@heldout`). The opening is logged before any case is answered; the console shows run-level metrics and
+    pass or fail per case id, never a question, a fact or an answer. A default run never reads the store."""
+    if heldout:
+        from . import heldout as ho
+        selected = ho.load_cases(lane, stories, brand=brand)
+    else:
+        selected = load_cases(lane, stories, brand=brand)
     if not selected:
-        raise SystemExit("No golden cases match; run `python -m eval import-stories` first.")
+        raise SystemExit("No held-out cases match in the store; nothing opened." if heldout
+                         else "No golden cases match; run `python -m eval import-stories` first.")
     sut = SYSTEMS[system](selected, model=model) if model else SYSTEMS[system](selected)
     supported = tuple(getattr(sut, "brands", ("BXA",)))
     cases = [c for c in selected if c.brand in supported]
     skipped = [c for c in selected if c.brand not in supported]
     brands = sorted({c.brand for c in selected})
     label = system if brands == ["BXA"] else f"{system}@{'+'.join(brands)}"  # a Lipidara or mixed run is its own system row
+    if heldout:
+        label += ho.SUFFIX  # a held-out run is its own row too, and never a dev baseline
     if skipped:
         print(f"  skipping {len(skipped)} case(s) {system} has no {'/'.join(sorted({c.brand for c in skipped}))} support for: "
               + ", ".join(c.id for c in skipped))
     if not cases:
-        return _record_skipped(label, lane, skipped, experiment, uri, artifacts)
+        return _record_skipped(label, lane, skipped, experiment, uri, artifacts, heldout=heldout, brand=brand)
     scorers = (DETERMINISTIC + REPORT_ONLY + (EVIDENCE if sut.returns_evidence else [])
                + (TRAJECTORY if getattr(sut, "returns_trajectory", False) else []))
     judges = judge_scorers(judge) if judge else []
@@ -103,16 +114,22 @@ def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None
     params = {
         "system": f"{label}:{model}" if model else label,
         "lane": lane, "cases": len(cases), "reruns": reruns, "judge": judge or "off",
-        "golden_version": golden_fingerprint(None if lane == "all" else lane, brand=brand),
+        "golden_version": (ho.fingerprint(None if lane == "all" else lane, brand) if heldout
+                           else golden_fingerprint(None if lane == "all" else lane, brand=brand)),
         "data_version": data_fingerprint(), "code_version": code_version(),
         **getattr(sut, "params", {}),  # e.g. an agent's configuration version
         **({"brand": "+".join(brands)} if brands != ["BXA"] else {}),  # a BXA-only run logs what it always logged
         **({"skipped_cases": ",".join(c.id for c in skipped)} if skipped else {}),
+        **({"split": ho.SPLIT} if heldout else {}),
     }
     per_rerun: list[dict] = []
     with mlflow.start_run(run_name=f"{label} · {lane}") as parent:
         mlflow.log_params(params)
-        mlflow.set_tags({"suite": "golden", "system": label, "lane": lane})
+        mlflow.set_tags({"suite": "golden", "system": label, "lane": lane, **({"split": ho.SPLIT} if heldout else {})})
+        if heldout:  # before any case is answered (core-006 FR-008)
+            ho.record_opening("run", system=label, model=str(model) if model else None, cases=len(cases),
+                              run_id=parent.info.run_id, lane=lane, brand=brand)
+            print(f"  held-out opening logged: {len(cases)} case(s)")
         if skipped:
             mlflow.log_text("\n".join(f"{c.id} ({c.brand})" for c in skipped), "skipped_cases.txt")
             mlflow.log_metric("cases_skipped", float(len(skipped)))
@@ -133,8 +150,11 @@ def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None
                 mlflow.log_metric("run_errors/mean", float(len(errors)))
                 if errors:
                     mlflow.log_text("\n".join(errors), "run_errors.txt")
-                    print(f"  RUN ERRORS in rerun {i}: {len(errors)} of {len(cases)} cases crashed, e.g. {errors[0]}")
+                    print(f"  RUN ERRORS in rerun {i}: {len(errors)} of {len(cases)} cases crashed"
+                          + ("" if heldout else f", e.g. {errors[0]}"))  # a held-out question is never printed
                 per_rerun.append(metrics)
+                if heldout:
+                    ho.print_verdicts(ho.verdicts(cases, answered, input_key))
         spent = aggregate_parent(per_rerun)
     print_summary(parent.info.run_id, label, lane, len(cases), per_rerun, spent, reruns=reruns)
     return parent.info.run_id
@@ -275,7 +295,8 @@ def pooled_by_brand(cases, answered: dict, input_key) -> dict[str, float]:
     return out
 
 
-def _record_skipped(label: str, lane: str, skipped, experiment: str, uri: str | None, artifacts) -> str:
+def _record_skipped(label: str, lane: str, skipped, experiment: str, uri: str | None, artifacts,
+                    heldout: bool = False, brand: str = "BXA") -> str:
     """A run where the system supports none of the selected cases: recorded with what was skipped, nothing run."""
     configure(uri, experiment, artifacts)
     with mlflow.start_run(run_name=f"{label} · {lane}") as parent:
@@ -283,6 +304,10 @@ def _record_skipped(label: str, lane: str, skipped, experiment: str, uri: str | 
                            "data_version": data_fingerprint(), "code_version": code_version()})
         mlflow.set_tags({"suite": "golden", "system": label, "lane": lane,
                          "note": "every selected case is about a brand this system does not support"})
+        if heldout:  # the cases were read, so the opening is logged even though none was answered
+            from . import heldout as ho
+            mlflow.set_tag("split", ho.SPLIT)
+            ho.record_opening("run", system=label, model=None, cases=0, run_id=parent.info.run_id, lane=lane, brand=brand)
         mlflow.log_text("\n".join(f"{c.id} ({c.brand})" for c in skipped), "skipped_cases.txt")
         mlflow.log_metric("cases_skipped", float(len(skipped)))
     print(f"\nRun {parent.info.run_id} ({label}, {lane}): nothing run, {len(skipped)} case(s) skipped.")
@@ -327,6 +352,11 @@ def gate(candidate: str, baseline: str, uri: str | None = None) -> int:
 
     configure(uri)
     client = mlflow.MlflowClient()
+    from . import heldout as ho
+
+    if (why := ho.refusal(client.get_run(candidate).data.tags, client.get_run(baseline).data.tags)):
+        print(f"  {why}")
+        return 2
     cand, base = client.get_run(candidate).data.metrics, client.get_run(baseline).data.metrics
     failed = cand.get("run_errors/mean", 0) > base.get("run_errors/mean", 0)
     if failed:

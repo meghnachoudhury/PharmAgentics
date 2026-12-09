@@ -138,6 +138,7 @@ Every failed item and every analyst edit gets one failure tag from its lane's li
 - **FR-016**: The harness MUST reject any target loosened after held-out results are seen, and MUST tune nothing on held-out cases.
 - **FR-017**: The harness MUST report run-to-run variance and never hide it, and MUST report cost and time per output against the manual baseline.
 - **FR-018**: Scores MUST be reported by scenario family as well as pooled; an always-abstaining or always-attributing system must not score well (Forecast §3.1).
+- **FR-019** (2026-12-08, how FR-008 and FR-016 are met): Held-out cases are YAML files in the dev case model with `split: holdout`, under `heldout/briefing/` in the store, and are read only through `store.py`. `run --heldout` is an explicit flag; a default run never reads the store. Before any case is answered the harness appends one line to `heldout/openings.log` (time, kind, system, model, commit, dirty flag, case count, run ID, the targets in force). A held-out run is its own system row (`<system>@heldout`, tag `split=holdout`); `gate` refuses to compare it with a dev run, `rescore` and `delta` need `--heldout` for one, and `insights` and `export-telemetry` leave it out unless asked. `heldout-status` shows, per opening, whether tracked code under `src/`, `agents/` or `eval/harness` changed since its commit. A run stops, and a test fails, when `scorers.TARGETS` is lower than at the first opening. Console output carries run-level metrics and pass or fail by case ID, never case text.
 
 ### Key Entities
 

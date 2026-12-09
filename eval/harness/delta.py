@@ -114,11 +114,13 @@ def report(agent: StoredRun, scripted: StoredRun, result: dict) -> str:
     return "\n".join(lines)
 
 
-def delta(agent_run: str, scripted_run: str, uri: str | None = None, log: bool = True, experiment: str = EXPERIMENT) -> str:
+def delta(agent_run: str, scripted_run: str, uri: str | None = None, log: bool = True, experiment: str = EXPERIMENT,
+          heldout: bool = False) -> str:
     """Print the delta and log it on the agent run: metrics `delta_vs_scripted/<check>`, tag `delta_scripted_run` and the report as
     `delta_vs_scripted.txt`. Returns the report."""
     configure(uri, experiment)
-    agent, scripted = load_run(agent_run, uri, experiment), load_run(scripted_run, uri, experiment)
+    agent = load_run(agent_run, uri, experiment, heldout=heldout, opening="delta")  # both held-out or both dev, never mixed
+    scripted = load_run(scripted_run, uri, experiment, heldout=heldout, opening="delta")
     if not agent.params.get("system", "").startswith("briefing_agent"):
         print(f"  note: {agent.run_id[:12]} is {agent.system or 'unnamed'}, not an agent run; the delta is still computed")
     result = compute(agent, scripted)
