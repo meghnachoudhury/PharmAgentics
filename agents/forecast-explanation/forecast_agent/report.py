@@ -472,7 +472,7 @@ def code_draft(findings: list[dict], title: str) -> str:
     return layout(findings, code_prose(findings), title)
 
 
-PROMPT = """You write the prose of a forecast-miss report for a pharmaceutical Brand Manager, for <<BRAND>>, a
+_PROMPT = """You write the prose of a forecast-miss report for a pharmaceutical Brand Manager, for <<BRAND>>, a
 fictional brand. Code places the figures, the investigation's verified passages and the charts; you write the words a
 reader needs around them, in full sentences and plain business language. Write it as a report: never mention questions,
 follow-ups, the analyst or this tool; state findings directly ("Southeast missed most", not "the analyst asked..."):
@@ -490,7 +490,12 @@ as (figure), which you must never copy. Percent tokens already include the % sig
 how sure we are about it, give its own confidence word (high, medium, low or inconclusive) in the same sentence; never
 write "confirmed", "proves" or "definitely". Name no cause, territory or product the findings do not hold, recommend
 no action on price, budget, targeting or the forecast, and do not use the words "surveillance" or "new patients". An
-unexplained gap's location is not its cause. Call write_report once.""".replace("<<BRAND>>", S.BRAND_LABEL)
+unexplained gap's location is not its cause. Call write_report once."""
+
+
+def prompt() -> str:
+    """The writer's instructions for the run's brand (read when the report is drafted, not at import)."""
+    return _PROMPT.replace("<<BRAND>>", S.BRAND_LABEL)
 
 
 def _mask(text: str) -> str:
@@ -539,8 +544,8 @@ def model_prose(findings: list[dict], spec: str, instruction: str | None, curren
     if current:
         task += "\n\nCurrent prose (keep what the request does not change):\n" + "\n".join(f"{k}: {v}" for k, v in current.items() if v)
     task += "\n\nRequest: " + (instruction or "Write the report's prose from these findings.")
-    agent = Agent(client=(client := chat_client(spec)), name="report_writer", instructions=PROMPT, tools=[write_report],
-                  default_options=options(spec, len(PROMPT) + len(task)))
+    agent = Agent(client=(client := chat_client(spec)), name="report_writer", instructions=(instructions := prompt()), tools=[write_report],
+                  default_options=options(spec, len(instructions) + len(task)))
     try:
         run_closing(client, agent.run(task), DRAFT_SECONDS)
     except Exception as exc:  # noqa: BLE001 - code's prose stands

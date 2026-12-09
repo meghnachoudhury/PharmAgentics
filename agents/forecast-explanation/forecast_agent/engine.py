@@ -513,6 +513,8 @@ class Case:
         if not W:
             raise Refused("No usable week in this scope.")
         base = [w for w in (shift(W[0], -i) for i in range(8, 0, -1)) if w >= self.first and w not in self.provisional]
+        if not base:
+            raise Refused("No earlier weeks to compare against: these weeks start the release.")
         col = S.SEG_DIMS[dimension]
         filt = f" and payer_channel = '{within_channel}'" if within_channel else ""
         segs = [r[0] for r in self.reg.rows(f"select distinct {col} from {S.RX} where product_id = '{S.BRAND}' "

@@ -6,8 +6,8 @@ Release membership and per-user grants are applied separately by the API.
 
 PRODUCTS = {"BXA": "Cardiovela", "BXC": "Lipidara", "BXD": "Vascriva", "BXE": "Metacora"}
 BRIEFING_ENGINES = {"BXA": ("scripted", "agent"), "BXC": ("scripted", "agent")}
-# Brands with a locked forecast-versus-actual series. Lipidara (BXC) joins once its series is in data/agent_visible.
-FORECAST_BRANDS = ("BXA",)
+# Brands with a locked forecast-versus-actual series in data/agent_visible. Cardiovela first: the default brand.
+FORECAST_BRANDS = ("BXA", "BXC")
 
 
 def product_id(value: str) -> str:

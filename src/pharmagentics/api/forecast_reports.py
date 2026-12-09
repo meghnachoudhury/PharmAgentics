@@ -18,7 +18,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from pharmagentics.tools.brands import PRODUCTS
+from pharmagentics.tools.brands import FORECAST_BRANDS, PRODUCTS
 
 from . import brand_access, forecast_store, rbac, store
 from .store import _dump, backend, now
@@ -205,7 +205,16 @@ def _draft_job(rid: str, instruction: str | None, model: str | None, by: str) ->
 
 
 def _draft(rid: str, instruction: str | None, model: str | None, by: str) -> None:
+    """A report is about its own brand: the writer's prompt and every sentence code writes name it (core-010)."""
     engine = _engine()
+    from forecast_agent import sql
+
+    brand = brand_access.stored_brand(get(rid) or {})
+    with sql.use_brand(brand if brand in FORECAST_BRANDS else FORECAST_BRANDS[0]):
+        _draft_in_brand(engine, rid, instruction, model, by)
+
+
+def _draft_in_brand(engine, rid: str, instruction: str | None, model: str | None, by: str) -> None:
     try:
         with _LOCK:
             r = get(rid)

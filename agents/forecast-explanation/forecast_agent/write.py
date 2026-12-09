@@ -253,7 +253,7 @@ class Writer:
                   "competitor": shared.check_competitor}
             for d in ("access", "promotion", "supply", "competitor"):
                 if d in absent:
-                    out.append("- " + fn[d](self.reg, self.cut, W, ref).text)
+                    out.append("- " + fn[d](self.reg, self.cut, W, ref, S.BRAND).text)
             return out
         if "supply" in absent:
             lo = self.c("lookup_inventory", f"select min(inventory_fill_rate) from raw.inventory_weekly where product_id = '{S.BRAND}' and week_start in {S.dates(W)}", "dec3")
@@ -285,7 +285,9 @@ class Writer:
     def _method(self, p: dict) -> str:
         if p["driver"] == "bias":
             r = self.c("get_forecast", f"select 100.0 * {S.bias_rate(self.case.launch)}", "pct1", window="before launch")
-            return (f"Method: before the competitor launch the national forecast ran {r} high on average; "
+            # The miss is actual minus forecast: a negative usual miss means the forecast ran high, a positive one low.
+            side = "low" if (self.reg.scalar(f"select {S.bias_rate(self.case.launch)}") or 0) > 0 else "high"
+            return (f"Method: before the competitor launch the national forecast ran {r} {side} on average; "
                     "that rate applied to this forecast.")
         comp: Comparison = p["comparison"]
         if comp.method == "share_loss":

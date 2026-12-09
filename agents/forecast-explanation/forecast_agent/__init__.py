@@ -13,6 +13,7 @@ from pathlib import Path
 
 from pharmagentics.tools import DEFAULT_DB, Registry
 
+from . import sql as S
 from .engine import Case
 from .policy import run_rules
 from .scope import INTENTS, parse_scope
@@ -53,7 +54,8 @@ class _Steps:
 
 def answer(question: str, model: str | None = None, db=DEFAULT_DB, territory: str | None = None,
            weeks: list[str] | None = None, on_step=None, drop_controls: list[str] | None = None,
-           intent: str | None = None, investigator: str = "rules", writer: bool = True, drill: str | None = "rules") -> dict:
+           intent: str | None = None, investigator: str = "rules", writer: bool = True, drill: str | None = "rules",
+           brand: str | None = None) -> dict:
     """One question, end to end.
 
     model         the language model for reading the question (step 1) and writing the summary (step 8); None
@@ -63,7 +65,13 @@ def answer(question: str, model: str | None = None, db=DEFAULT_DB, territory: st
     investigator  "rules" (the default) or "model": the model also investigates (step 6), the comparison arm
     writer        False keeps the code summary even with a model (used when only the investigation is compared)
     drill         where an unexplained gap sits: "rules" (the default), "model" (the model picks the splits), or None
+    brand         the brand whose forecast miss this is (a brand with a forecast series); None is Cardiovela
     """
+    with S.use_brand(brand):
+        return _answer(question, model, db, territory, weeks, on_step, drop_controls, intent, investigator, writer, drill)
+
+
+def _answer(question, model, db, territory, weeks, on_step, drop_controls, intent, investigator, writer, drill) -> dict:
     started = time.time()
     steps = _Steps(on_step)
     reg = Registry(db)
@@ -82,7 +90,7 @@ def answer(question: str, model: str | None = None, db=DEFAULT_DB, territory: st
             return {"system": "forecast_agent", "answer": scope.out_of_scope, "claims": [], "evidence": [],
                     "abstained": True, "trajectory": {"scope_read_by": read_by},
                     "report": {"out_of_scope": scope.out_of_scope, "scope": scope.card(),
-                               "question": scope.question, "intent": scope.intent}}
+                               "question": scope.question, "intent": scope.intent, "brand_id": S.BRAND}}
         steps("Checking the data and investigating")
         case = Case(reg, scope, drop_controls)
         trajectory = {"model": model, "scope_read_by": read_by, "investigator": "rules", "tool_calls": 0,
@@ -111,6 +119,7 @@ def answer(question: str, model: str | None = None, db=DEFAULT_DB, territory: st
         trajectory["seconds"] = round(time.time() - started, 1)
         out["system"] = "forecast_agent" if model else "forecast_rules"
         out["report"]["scope_read_by"] = read_by
+        out["report"]["brand_id"] = S.BRAND
         return out
     finally:
         reg.close()

@@ -6,6 +6,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
+from pharmagentics.tools.brands import PRODUCTS
 from pharmagentics.tools.queries import TERRITORY_NAMES, iso, mondays
 from pharmagentics.tools.window import parse, written_dates_to_iso
 
@@ -39,7 +40,10 @@ _INTENT_RULES = [
     ("attribution", r"\b(how much|attribut\w*|explain\w*|split|contribut\w*)\b"),
 ]
 
-_OTHER_PRODUCT = re.compile(r"\b(for|of)\s+(metacora|lipidara|vascriva|bx[cde])\b", re.I)
+def _other_product(question: str) -> bool:
+    """Whether the question asks about a product other than the run's brand ("the miss for Metacora")."""
+    others = [w for pid, name in PRODUCTS.items() if pid != S.BRAND for w in (pid, name)]
+    return bool(re.search(rf"\b(for|of)\s+({'|'.join(others)})\b", question, re.I))
 _ACTION = re.compile(r"\b(should we|change|cut|raise|increase|reallocate)\b.*\b(price|budget|spend|targeting|forecast to|the forecast number)\b", re.I)
 _RELATIVE = re.compile(r"\b(?:last|past|previous|recent)\s+(\d+|one|two|three|four|six|twelve)\s+(weeks?|months?)\b", re.I)
 _WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "six": 6, "twelve": 12}
@@ -131,9 +135,9 @@ def parse_scope(question: str, first: str, latest: str, territory: str | None = 
         territory = next((tid for tid, label in TERRITORY_NAMES.items()
                           if re.search(rf"\b{re.escape(label)}\b", question, re.I)), None)
     scope = Scope(question=question, weeks=sorted(set(weeks)), territory=territory or "NATIONAL", intent=intent, notes=notes)
-    if _OTHER_PRODUCT.search(question):
-        scope.out_of_scope = (f"Only {S.BRAND_LABEL} has a locked forecast in this release. Competitor products appear "
-                              f"here only as possible drivers of the {S.BRAND_NAME} miss.")
+    if _other_product(question):
+        scope.out_of_scope = (f"This explanation is about {S.BRAND_LABEL}. Other products appear here only as possible "
+                              f"drivers of the {S.BRAND_NAME} miss; to explain another brand's miss, choose that brand.")
     elif _ACTION.search(question):
         scope.out_of_scope = ("This agent explains forecast misses. It does not change a forecast or recommend a "
                               "commercial action such as price, budget or targeting.")

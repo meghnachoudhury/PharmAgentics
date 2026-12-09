@@ -2,14 +2,42 @@
 governed Registry, so an evidence item can be re-run on the pinned data and must give the same value."""
 from __future__ import annotations
 
-from pharmagentics.tools.brands import FORECAST_BRANDS, PRODUCTS
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+from pharmagentics.tools.brands import FORECAST_BRANDS, PRODUCTS, forecast_brand
 from pharmagentics.tools.queries import RX
 
-# The brand every Forecast query, sentence and prompt is about: one setting, so a second forecast brand is a data
-# change here, not an edit across the lane (core-010). Today the only forecast series is Cardiovela's.
-BRAND = FORECAST_BRANDS[0]
-BRAND_NAME = PRODUCTS[BRAND]
-BRAND_LABEL = f"{BRAND_NAME} ({BRAND})"
+# The brand every Forecast query, sentence and prompt is about (core-010). One run is about one brand: the API sets it
+# with use_brand() for the run, its follow-ups and its report, and S.BRAND, S.BRAND_NAME and S.BRAND_LABEL read it.
+# A context variable, so two runs about different brands in two threads never see each other's brand; the agent
+# framework runs tools through asyncio.to_thread, which carries it. Unset, it is the first forecast brand, Cardiovela.
+_BRAND: ContextVar[str] = ContextVar("forecast_brand", default=FORECAST_BRANDS[0])
+
+
+def brand() -> str:
+    return _BRAND.get()
+
+
+@contextmanager
+def use_brand(value: str | None):
+    """Everything inside is about this brand. It must have a forecast series (it is put into SQL)."""
+    token = _BRAND.set(forecast_brand(value or FORECAST_BRANDS[0]))
+    try:
+        yield
+    finally:
+        _BRAND.reset(token)
+
+
+def __getattr__(attr: str) -> str:
+    if attr == "BRAND":
+        return brand()
+    if attr == "BRAND_NAME":
+        return PRODUCTS[brand()]
+    if attr == "BRAND_LABEL":
+        return f"{PRODUCTS[brand()]} ({brand()})"
+    raise AttributeError(attr)
+
 
 FVA = "raw.forecast_vs_actual_weekly"
 TERRITORIES = ["NEW_ENGLAND", "MID_ATLANTIC", "GREAT_LAKES", "SOUTHEAST", "SOUTH_CENTRAL", "MOUNTAIN", "PACIFIC", "NORTHWEST"]
@@ -27,7 +55,7 @@ def _terrs(cut) -> str:
 
 
 def fva(col: str, weeks, cut="NATIONAL") -> str:
-    return (f"select coalesce(sum({col}), 0) from {FVA} where product_id = '{BRAND}' and {_terrs(cut)} "
+    return (f"select coalesce(sum({col}), 0) from {FVA} where product_id = '{brand()}' and {_terrs(cut)} "
             f"and week_start in {dates(weeks)}")
 
 
@@ -61,7 +89,7 @@ def share_of(part_sql: str, whole_sql: str) -> str:
 
 def bias_rate(launch: str) -> str:
     """The national forecast's usual error before the competitor launch, on final actuals only."""
-    return (f"(select sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = '{BRAND}' "
+    return (f"(select sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = '{brand()}' "
             f"and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '{launch}')")
 
 
@@ -70,7 +98,7 @@ def bias(weeks, cut, launch: str) -> str:
 
 
 def bxa_share(weeks, terrs: list[str]) -> str:
-    return (f"select 100.0 * sum(trx) filter (where product_id = '{BRAND}') / nullif(sum(trx), 0) from {RX} "
+    return (f"select 100.0 * sum(trx) filter (where product_id = '{brand()}') / nullif(sum(trx), 0) from {RX} "
             f"where week_start in {dates(weeks)} and {_terrs(terrs)}")
 
 
@@ -96,12 +124,12 @@ def minus(total_sql: str, parts: list[str]) -> str:
 
 
 def context_mean(table: str, col: str, weeks, terr: str, scale: float = 1.0) -> str:
-    return (f"select {scale} * avg({col}) from raw.{table} where product_id = '{BRAND}' and territory_id = '{terr}' "
+    return (f"select {scale} * avg({col}) from raw.{table} where product_id = '{brand()}' and territory_id = '{terr}' "
             f"and week_start in {dates(weeks)}")
 
 
 def monthly_national_pct(start: str, end: str) -> str:
-    return (f"select 100.0 * sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = '{BRAND}' "
+    return (f"select 100.0 * sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = '{brand()}' "
             f"and territory_id = 'NATIONAL' and week_start between DATE '{start}' and DATE '{end}'")
 
 
@@ -119,7 +147,7 @@ def seg_weekly(weeks, dim: str, seg: str, own: str | None, channel: str | None =
     else:
         where = f"territory_id = '{own}'"
         seg_sql = f"{col} = '{seg}'"
-    return (f"select coalesce(sum(trx), 0) / {len(weeks)}.0 from {RX} where product_id = '{BRAND}' and {where} "
+    return (f"select coalesce(sum(trx), 0) / {len(weeks)}.0 from {RX} where product_id = '{brand()}' and {where} "
             f"and {seg_sql} and week_start in {dates(weeks)}")
 
 

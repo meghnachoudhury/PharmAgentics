@@ -11,6 +11,7 @@ budget note (`marketer`).
 from __future__ import annotations
 
 from pharmagentics.tools import lag_checks
+from pharmagentics.tools.brands import PRODUCTS
 
 from . import signoff
 
@@ -267,13 +268,20 @@ def forecast_leadership(run: dict) -> dict:
     return out
 
 
+def _forecast_brand(record: dict) -> dict:
+    """The brand a Forecast run is about. A run saved before brands were stored (2026-11-29) is Cardiovela's (core-010)."""
+    brand = record.get("brand_id") or "BXA"
+    return {"brand_id": brand, "brand_name": PRODUCTS.get(brand, brand)}
+
+
 def forecast_record(record: dict, view: str) -> dict:
     """A stored Forecast run for one view, with its review state. The analyst also sees who did what (pseudonyms)."""
     narrative = record.get("narrative")
     out = {"view": view, "forecast_run_id": record["run_id"], "review_status": record["review_status"],
            "kind": record.get("kind", "form"), "job_status": record.get("job_status", "done"),
            "reviewed_at": record["reviewed_at"], "review_note": record["review_note"],
-           "report_model": record.get("report_model", "none"), "writer_status": record.get("writer_status", "skipped")}
+           "report_model": record.get("report_model", "none"), "writer_status": record.get("writer_status", "skipped"),
+           **_forecast_brand(record)}
     if view == "leadership":  # the writer's notes for the analyst never reach a leader
         leadership_narrative = {k: v for k, v in narrative.items() if k != "analyst_notes"} if narrative else None
         return {**out, "narrative": leadership_narrative, **forecast_leadership(record["result"])}
@@ -293,4 +301,4 @@ def forecast_summary(record: dict) -> dict:
             "window_weeks": report.get("window_weeks") or request.get("window_weeks"), "question": request.get("question"),
             "job_status": record.get("job_status", "done"), "variance_trx": report["variance_trx"], "abstained": report["abstained"],
             "headline": report["headline"], "review_status": record["review_status"], "created_at": record["created_at"],
-            "reviewed_at": record["reviewed_at"]}
+            "reviewed_at": record["reviewed_at"], **_forecast_brand(record)}

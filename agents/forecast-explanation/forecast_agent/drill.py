@@ -30,7 +30,11 @@ def targets(case: Case) -> list[str]:
 
 def run_rules(case: Case, terrs: list[str] | None = None, by: str = "rules") -> None:
     for t in terrs if terrs is not None else targets(case):
-        ch = case.split(t, "channel")
+        try:
+            ch = case.split(t, "channel")
+        except Refused as why:  # e.g. the weeks start the release, so there is nothing before them to compare with
+            case.decide(by, "skip_split", t, str(why).rstrip(".").lower())
+            continue
         case.split(t, "specialty")
         if ch["verdict"] == "concentrated":
             case.split(t, "plan", ch["top"])

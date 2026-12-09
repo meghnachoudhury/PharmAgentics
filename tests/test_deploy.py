@@ -61,7 +61,7 @@ def test_the_realm_has_exactly_the_seven_uat_logins_with_their_roles_and_brand_g
     assert {n: u["realmRoles"] for n, u in users.items()} == {
         "uat-briefing-analyst": ["briefing-analyst", *both], "uat-briefing-insights": ["briefing-insights", *both],
         "uat-briefing-director": ["briefing-director", *both], "uat-briefing-marketer": ["briefing-marketer", *both],
-        "uat-forecast-analyst": ["forecast-analyst", "brand-bxa"], "uat-forecast-manager": ["forecast-manager", "brand-bxa"],
+        "uat-forecast-analyst": ["forecast-analyst", "brand-bxa", "brand-bxc"], "uat-forecast-manager": ["forecast-manager", "brand-bxa", "brand-bxc"],
         "uat-tester": ["tester", *both]}
 
 

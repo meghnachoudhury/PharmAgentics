@@ -253,14 +253,17 @@ def test_mismatched_engine_brand_is_never_saved():
         save.assert_not_called()
 
 
-def test_tester_switch_retains_actual_grants_and_forecast_requires_bxa():
+def test_tester_switch_retains_actual_grants_and_forecast_follows_them():
+    # Lipidara has a forecast series since 2026-12-09, so a Lipidara-only account opens Forecast, for Lipidara only.
     c = signed_in("dev-bxc-only")
     assert c.get("/api/me").json()["brand_ids"] == ["BXC"]
     assert c.post("/api/me/view-as", json={"view": "leadership"}).json()["brand_ids"] == ["BXC"]
     assert c.get("/api/briefing/context").json()["product_ids"] == ["BXC"]
-    for path in ("/api/forecast/context", "/api/forecast/runs", "/api/forecast/status", "/api/forecast/drivers"):
-        assert c.get(path).status_code == 403
-    assert c.post("/api/forecast/ask", json={"question": "What changed?"}).status_code == 403
+    for path in ("/api/forecast/runs", "/api/forecast/status", "/api/forecast/drivers"):
+        assert c.get(path).status_code == 200
+    c.post("/api/me/view-as", json={"view": "analyst"})
+    assert [b["id"] for b in c.get("/api/forecast/context").json()["brands"]] == ["BXC"]
+    assert c.post("/api/forecast/scope", json={"question": "What changed?", "brand_id": "BXA"}).status_code == 403
 
 
 def test_jobs_require_requester_grants_and_matching_triage_scope():

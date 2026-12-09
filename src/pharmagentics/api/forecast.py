@@ -212,9 +212,16 @@ def _week_list(first: date, last: date | None) -> list[str]:
     return out
 
 
-def _scope_card(ask: ForecastAsk, model: str | None) -> dict:
+def _scope_card(ask: ForecastAsk, model: str | None, brand: str) -> dict:
     """Step 1: the model reads the question when one is configured (code checks every field); else the keyword rules."""
     agent = _agent()
+    from forecast_agent import sql
+
+    with sql.use_brand(brand):
+        return _read_card(agent, ask, model)
+
+
+def _read_card(agent, ask: ForecastAsk, model: str | None) -> dict:
     first, latest = agent.context(service.DB)
     weeks = _weeks(ask)
     if weeks:
@@ -239,7 +246,7 @@ def scope(ask: ForecastAsk, response: Response, who=Forecast) -> dict:
         raise HTTPException(status_code=503, detail="DuckDB has not been built. Run the data loader first.")
     brand = _brand(who[0], ask)
     engine, model = engine_model(ask.engine)
-    card = _scope_card(ask, model)
+    card = _scope_card(ask, model, brand if brand in FORECAST_BRANDS else FORECAST_BRAND)
     if brand not in FORECAST_BRANDS:
         card["notes"] = [*card["notes"], f"{PRODUCTS[brand]} has no forecast loaded in this data release yet, so the "
                          f"explanation says so instead of explaining another brand's miss."]
@@ -255,8 +262,9 @@ def _brand(p: rbac.Principal, ask: ForecastAsk) -> str:
 
 def _no_series(brand: str, version: str) -> dict:
     """The answer for a brand with no forecast-versus-actual series: said in words, with no figure from another brand."""
+    have = " and ".join(PRODUCTS[b] for b in FORECAST_BRANDS)
     text = (f"There is no {PRODUCTS[brand]} forecast in this data release yet, so there is no {PRODUCTS[brand]} "
-            f"forecast miss to explain. {PRODUCTS[FORECAST_BRAND]} is the only brand with a locked forecast for now.")
+            f"forecast miss to explain. The brands with a locked forecast are {have}.")
     return {"answer": text, "report": {"out_of_scope": text, "data_version": version}}
 
 
@@ -271,7 +279,7 @@ def _result(rid: str, out: dict, model: str | None) -> dict:
             "trajectory": out.get("trajectory")}
 
 
-def _investigate(rid: str, ask: ForecastAsk, weeks: list[str] | None, model: str | None) -> None:
+def _investigate(rid: str, ask: ForecastAsk, weeks: list[str] | None, model: str | None, brand: str) -> None:
     """Runs in a background thread. Steps land on the run as they happen, so the UI can show them."""
     agent = _agent()
     steps: list[dict] = []
@@ -283,7 +291,8 @@ def _investigate(rid: str, ask: ForecastAsk, weeks: list[str] | None, model: str
     with forecast_store.held(rid):
         try:
             out = agent.answer(ask.question, model=model, db=service.DB, territory=ask.territory_id, weeks=weeks,
-                               on_step=on_step, intent=ask.intent, investigator=investigator_mode(model), drill=drill_mode(model))
+                               on_step=on_step, intent=ask.intent, investigator=investigator_mode(model), drill=drill_mode(model),
+                               brand=brand)
             forecast_store.update(rid, result=_result(rid, out, model), job_status="done", progress=list(steps))
         except Exception as exc:  # noqa: BLE001 - the run records the failure; the request has already returned
             log.exception("forecast question failed")
@@ -325,7 +334,7 @@ def ask(payload: ForecastAsk, response: Response, who=Forecast) -> dict:
             store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine="none")
             return views.forecast_record(record, view)
         forecast_store.hold(rid)
-    threading.Thread(target=_investigate, args=(rid, payload, weeks, model), daemon=True, name=f"forecast-{rid}").start()
+    threading.Thread(target=_investigate, args=(rid, payload, weeks, model, brand), daemon=True, name=f"forecast-{rid}").start()
     store.record_event("forecast_ask", **_who(p, role), forecast_run_id=rid, view=view, engine=engine)
     return views.forecast_record(record, view)
 
@@ -407,11 +416,21 @@ def _run_followup(rid: str, fid: str, question: str, model: str | None, by: str)
 
 
 def _follow_up(rid: str, fid: str, question: str, model: str | None, by: str) -> None:
+    """A follow-up is about its run's own brand: every query, rerun and sentence in it (core-010)."""
+    from forecast_agent import sql
+
+    parent = forecast_store.get(rid)
+    brand = brand_access.stored_brand(parent or {})
+    with sql.use_brand(brand if brand in FORECAST_BRANDS else FORECAST_BRAND):
+        _follow_up_in_brand(rid, fid, question, model, by, parent, brand)
+
+
+def _follow_up_in_brand(rid: str, fid: str, question: str, model: str | None, by: str, parent: dict | None,
+                        brand: str) -> None:
     agent = _agent()
     from forecast_agent import followup
 
     try:
-        parent = forecast_store.get(rid)
         report = parent["result"]["report"]
         first, latest = agent.context(service.DB)
         plan = (followup.route_with_model(question, report, model) if model else None) or \
@@ -424,9 +443,10 @@ def _follow_up(rid: str, fid: str, question: str, model: str | None, by: str) ->
                 _set_followup(rid, fid, status="done", op="help", answer=str(why))
                 return
             out = agent.answer(report["question"], model=model, db=service.DB, territory=territory, weeks=weeks,
-                               drop_controls=drop, intent=report.get("intent"), investigator=investigator_mode(model), drill=drill_mode(model))
+                               drop_controls=drop, intent=report.get("intent"), investigator=investigator_mode(model), drill=drill_mode(model),
+                               brand=brand)
             child_q = report["question"] + f" [follow-up: {question}]"
-            brand = brand_access.stored_brand(parent)  # a rerun belongs to its parent's brand
+            # a rerun belongs to its parent's brand
             cid = forecast_store.question_id(child_q, territory, weeks, model or "rules", "followup", brand)
             forecast_store.start_question(cid, {"question": child_q, "territory_id": territory, "engine": run_engine(parent),
                                                 "weeks": weeks and [weeks[0], weeks[-1]], "parent": rid}, by, model or "rules", brand)
@@ -571,9 +591,13 @@ async def context(response: Response, who=Forecast) -> dict:
     except service.MissingDatabase as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     # The Briefing release lists the eight territories; Forecast also runs the national total, first.
+    # The brands are those with a forecast series that this account holds a grant for (core-010), Cardiovela first.
+    held = brand_access.allowed_brands(who[0])
+    brands = [{"id": b, "name": PRODUCTS[b]} for b in FORECAST_BRANDS if b in held]
+    first = brands[0]["id"] if brands else FORECAST_BRAND
     return {"territory_ids": ["NATIONAL", *release.territory_ids], "available_weeks": [d.isoformat() for d in release.available_weeks],
-            "latest_week": release.latest_week.isoformat(), "metric": "TRx", "brand": f"{FORECAST_BRAND} {PRODUCTS[FORECAST_BRAND]}",
-            "engines": ["scripted", *(["agent"] if question_model() else [])]}
+            "latest_week": release.latest_week.isoformat(), "metric": "TRx", "brand": f"{first} {PRODUCTS[first]}",
+            "brands": brands, "engines": ["scripted", *(["agent"] if question_model() else [])]}
 
 
 def _who(p: rbac.Principal, role: rbac.Role) -> dict:
