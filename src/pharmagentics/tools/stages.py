@@ -56,9 +56,18 @@ def describe_comparison(c: Comparison | None, B: list[str]) -> str:
         if c.kind == "last_year":
             return f"the same weeks last year ({', '.join(B)})"
         if c.kind == "pre_launch":
-            return f"the four weeks before Metacora launched ({B[0]} to {B[-1]})"
-        return f"the weeks from {B[0]} to {B[-1]}"
-    return f"the {_NUMBER.get(len(B), 'several')} weeks before ({B[0]} to {B[-1]})"
+            return f"the {_NUMBER.get(len(B), 'several')} weeks before Metacora launched ({_span(B)})"
+        return f"the weeks from {B[0]} to {B[-1]}" if _contiguous(B) else f"the weeks {_span(B)}"
+    return f"the {_NUMBER.get(len(B), 'several')} weeks before ({_span(B)})"
+
+
+def _contiguous(B: list[str]) -> bool:
+    return all(q.shift(a, 1) == b for a, b in zip(B, B[1:]))
+
+
+def _span(B: list[str]) -> str:
+    """The weeks as a range when they are consecutive, else each one (a holiday week left out makes a hole)."""
+    return f"{B[0]} to {B[-1]}" if _contiguous(B) else ", ".join(B)
 
 
 _NUMBER = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
@@ -113,6 +122,10 @@ class Period:
     ok_extra: list[list[str]] = field(default_factory=list)  # per extra comparison: reportable in every week of period and extra weeks
     ok_base_extra: list[list[str]] = field(default_factory=list)  # per extra comparison: reportable in every extra comparison week
     material: dict = field(default_factory=dict)  # territory -> beyond its normal range on the comparison weeks (screen)
+    baseline_all: list[str] = field(default_factory=list)  # the comparison weeks as chosen, before any holiday week is left out (brief-011 I10)
+    holiday_in: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks among the comparison weeks (every comparison) that are kept
+    left_out: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks left out of the comparison weeks (holiday_weeks = leave_out)
+    holiday_kept: dict = field(default_factory=dict)  # week -> holiday name: leave_out found no other week left, so the holiday weeks are kept
 
     @property
     def col(self) -> str:
@@ -138,6 +151,30 @@ class Period:
 
     def has(self, grain: str) -> bool:
         return self.definition.has(grain)
+
+
+def holiday_names(reg: Registry, weeks) -> dict[str, str]:
+    """The holiday or plan-year-reset weeks among `weeks`, with a reader's name for each: the calendar the period's own
+    calendar mode reads (`raw.calendar`: holiday_flag or plan_year_reset), so there is one definition of a holiday week."""
+    if not weeks:
+        return {}
+    rows = reg.rows(f"select week_start::varchar, holiday_name, plan_year_reset from raw.calendar where week_start in {q._dates(weeks)} "
+                    "and (holiday_flag = 1 or plan_year_reset = 1) order by 1")
+    return {w: _holiday_text(name, reset) for w, name, reset in rows}
+
+
+def _holiday_text(name: str | None, reset) -> str:
+    text = (name or "plan year reset").replace("_WEEK", "").replace("_", " ").title() + " week"
+    return text + (" (plan-year reset)" if reset and "Reset" not in text else "")
+
+
+def leave_out_holidays(reg: Registry, weeks: list[str]) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """(weeks kept, holiday weeks left out, holiday weeks kept anyway) for a comparison under `holiday_weeks = leave_out`
+    (brief-011 I10). A holiday week is left out whatever its source and the window is not extended to replace it; a
+    comparison that would be left with no weeks keeps them, and the brief says so."""
+    holidays = holiday_names(reg, weeks)
+    kept = [w for w in weeks if w not in holidays]
+    return (kept, holidays, {}) if kept else (list(weeks), {}, holidays)
 
 
 def resolve(reg: Registry, question: str, brand_id: str = "BXA", *, comparison: Comparison | None = None,
@@ -173,6 +210,19 @@ def resolve(reg: Registry, question: str, brand_id: str = "BXA", *, comparison: 
         return p
     if comparison is None:
         p.baseline = [w for w in (q.shift(W[0], -i) for i in range(BASELINE_WEEKS, 0, -1)) if w >= first]
+    p.baseline_all = list(p.baseline)
+    if d.holiday_weeks == "leave_out":  # brief-011 I10: every consumer reads the reduced weeks
+        p.baseline, left, kept = leave_out_holidays(reg, p.baseline)
+        p.left_out.update(left)
+        p.holiday_kept.update(kept)
+        reduced = []
+        for c, B in p.extra_baselines:
+            B, left, kept = leave_out_holidays(reg, B)
+            p.left_out.update(left)
+            p.holiday_kept.update(kept)
+            reduced.append((c, B))
+        p.extra_baselines = reduced
+    p.holiday_in = holiday_names(reg, sorted(set(p.baseline) | {w for _, B in p.extra_baselines for w in B}))  # kept, and named
     weeks = sorted(set(W) | set(p.baseline))
     previous = q.shift(W[-1], -1)
     extra_weeks = {w for _, B in p.extra_baselines for w in B}
@@ -669,8 +719,12 @@ def screen_weeks(reg: Registry, p: Period, series: dict | None = None) -> list[s
     every like-for-like territory reports. The Assumptions state these weeks whenever they differ (assumptions first)."""
     if p.comparison is None and len(p.requested) > 1:
         series = series if series is not None else _series(reg, p.brand_id)
-        preceding = (q.shift(p.requested[0], -i) for i in range(min(len(p.requested), 13), 0, -1))
-        return [w for w in preceding if w >= p.first and all(w in series[t] for t in p.ok)]
+        preceding = [w for w in (q.shift(p.requested[0], -i) for i in range(min(len(p.requested), 13), 0, -1))
+                     if w >= p.first and all(w in series[t] for t in p.ok)]
+        if p.definition.holiday_weeks == "leave_out":  # the same reduced set as the comparison weeks (brief-011 I10)
+            preceding, left, _ = leave_out_holidays(reg, preceding)
+            p.left_out.update(left)
+        return preceding
     return list(p.baseline)
 
 

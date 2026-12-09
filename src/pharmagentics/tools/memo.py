@@ -511,14 +511,14 @@ def assumptions(p, proj: Projection | None, restated: bool = False, *, reg: Regi
     at most five items (brief-008 FR-004)."""
     source = "the brief's default rule" if p.comparison is None else p.baseline_source
     fewer = (f" The release starts on {p.first}, so fewer weeks exist."
-             if p.comparison is None and p.baseline and len(p.baseline) < stages.BASELINE_WEEKS else "")
+             if p.comparison is None and (chosen := p.baseline_all or p.baseline) and len(chosen) < stages.BASELINE_WEEKS else "")
     screened = stages.screen_weeks(reg, p) if reg is not None and p.has("territory") else p.baseline
     screen = (f" Material-change screen: {screened[0]} to {screened[-1]}."
               if screened and screened != list(p.baseline) else "")
-    lines = ["Assumptions:", f"- Comparison weeks: {comparison_text(p)}. Source: {source}.{fewer}{screen}"]
+    lines = ["Assumptions:", f"- Comparison weeks: {comparison_text(p)}. Source: {source}.{fewer}{screen}{holiday_sentence(p)}"]
     lines.append("- Like for like: changes use only territories whose feed passed the gate in every week compared. "
                  "Withheld cuts are left out of every change and story, and never read as zero demand."
-                 + (" Calendar weeks are left out of the stories." if p.calendar_note else " Holiday weeks are left out.")
+                 + (" Calendar weeks are left out of the stories." if p.calendar_note else f" {definition.PERIOD_HOLIDAYS}")
                  + (" A restatement is reported when the restated week is inside the period or the restatement was published inside it."
                     if restated else "")
                  + national_data_sentence(p)
@@ -541,14 +541,30 @@ def assumptions(p, proj: Projection | None, restated: bool = False, *, reg: Regi
     return lines
 
 
+def holiday_sentence(p) -> str:
+    """brief-011 I10: the holiday weeks among the comparison weeks. By default they are kept as the analyst stated them, and
+    each is named; under `holiday_weeks = leave_out` each week left out is named and the window is not extended, or, when no
+    other week would remain, the holiday weeks are kept and said to be. Empty when the comparison holds no holiday week."""
+    def each(weeks: dict) -> str:
+        return " and ".join(f"{w} ({name})" for w, name in sorted(weeks.items()))
+    if p.left_out:
+        return f" Left out of the comparison as holiday weeks: {', '.join(f'{w} ({n})' for w, n in sorted(p.left_out.items()))}; the window is not extended."
+    if p.holiday_kept:
+        return f" Every comparison week is a holiday week ({each(p.holiday_kept)}), so they are kept."
+    if p.holiday_in:
+        one = len(p.holiday_in) == 1
+        return f" The comparison weeks include {each(p.holiday_in)}, {'a holiday week' if one else 'holiday weeks'}; {'it is' if one else 'they are'} kept."
+    return ""
+
+
 def national_data_sentence(p) -> str:
-    """brief-011 I9: the national card's data verdict, from the same like-for-like set the line states. Empty without the national grain."""
+    """brief-011 I8: the national card's data verdict, from the same like-for-like set the line states. Empty without the national grain."""
     if not p.has("national") or not p.terrs:
         return ""
     if stages.national_data_ruled_out(p):
-        return " National data check: ruled out, every territory passed the gate in every week compared."
+        return " National data: ruled out, every territory passed."
     held = [q.name(t) for t in p.terrs if not (t in p.ok and all(t in ok for ok in p.ok_extra))]
-    return f" National data check: not ruled out, {', '.join(held)} did not pass the gate in every week compared."
+    return f" National data: not ruled out, {', '.join(held)} did not pass."
 
 
 MOST_CI_EVENTS = 2  # competitor moves the Assumptions name; a brief with more says so in words
@@ -568,8 +584,7 @@ def competitor_access_sentence(reg: Registry, p) -> str:
     named = [f"{PRODUCTS.get(prod, prod)}'s formulary position on the {splits.readable(plan)} in {q.name(terr)} "
              f"{'tightened' if tight else 'eased'} effective {month}" for terr, plan, prod, month, tight in events[:MOST_CI_EVENTS]]
     more = " and other plans" if len(events) > MOST_CI_EVENTS else ""
-    return (f" Competitive intelligence: {'; '.join(named)}{more}. Another product's formulary move is context, not this brand's own access; "
-            "it opens the plan's cut when the plan's TRx moved the way the move predicts, and the plan is credited a driver only when its own change is beyond its normal range.")
+    return f" Competitive intelligence: {'; '.join(named)}{more}. Context only: a plan is credited beyond its own normal range."
 
 
 def scope_line(p, proj: Projection | None = None) -> str:

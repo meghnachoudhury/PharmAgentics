@@ -8,6 +8,7 @@ The data runs from {first} to {latest}. Today is the week of {latest}; read rela
 - comparison_kind is "last_year" only when the question asks to compare with the same weeks a year earlier; otherwise "previous".
 - measure, territories, grain and relative_to are optional: set one only when the question's own words ask for it, otherwise leave it empty. measure is "nbrx" for new patients or NBRx, "both" when the question asks for TRx and new patients together, otherwise empty. territories is "all_reportable" when the question asks to count every reportable territory, or "projected" when it asks for the projected national; empty means like for like. grain is a list from national, territory, plan, channel, specialty when the question limits the levels ("by plan" is plan and territory). relative_to is "national" when the question asks to compare a territory with national, or "none" when it asks for no comparison.
 - comparison is optional: set it to "pre_launch" only when the question compares with the weeks before the competitor (Metacora) launched; otherwise leave it empty and use comparison_weeks.
+- holiday_weeks is optional: set it to "leave_out" only when the question asks to leave holiday weeks out of the comparison weeks; otherwise leave it empty (the comparison weeks are kept as stated).
 - promotion_review is true only when the question is about promotion, campaigns, reach, response or return on spend across the whole release; otherwise false.
 
 Examples (today is the week of 2026-10-05):
