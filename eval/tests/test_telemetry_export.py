@@ -163,3 +163,117 @@ def test_a_mistyped_store_fails_instead_of_creating_an_empty_one(tmp_path):
     with pytest.raises(FileNotFoundError):
         export(tmp_path / "out.json", stores=[missing])
     assert not missing.exists()
+
+
+# The run-level rules of the export (the Evaluation page reads them): a re-scored run is a baseline and never the
+# latest; a held-out run has run-level scores only; a run says which scoring rule it was scored with.
+LEVELS = {"key_fact_recall/mean": 0.9, "key_fact_recall_pooled": 0.85, "key_fact_recall_visible_pooled": 0.9,
+          "key_fact_recall_anywhere_pooled": 1.0, "finding_recall_pooled": 1.0, "checks_unrun/mean": 0.0}
+EARLIER = {"key_fact_recall/mean": 1.0, "key_fact_recall_pooled": 1.0, "finding_recall_pooled": 1.0}
+
+
+def _log(uri, system, metrics, *, rescored_from=None, split=None, cases=24, parent=None):
+    import mlflow
+
+    mlflow.set_tracking_uri(uri)
+    mlflow.set_experiment("pharmagentics-golden")
+    tags = {"suite": "golden", "system": system, "lane": "briefing"}
+    tags |= {"rescored_from": rescored_from} if rescored_from else {}
+    tags |= {"split": split} if split else {}
+    with mlflow.start_run(tags=tags) as run:
+        mlflow.log_params({"system": system, "lane": "briefing", "cases": cases})
+        mlflow.log_metrics(metrics)
+    return run.info.run_id[:8]
+
+
+def _store(tmp_path):
+    uri = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
+    ran = _log(uri, "briefing_scripted", EARLIER)
+    ran2 = _log(uri, "briefing_scripted", LEVELS)
+    again = _log(uri, "briefing_scripted", LEVELS, rescored_from=ran)  # newest of all, but it never ran the system
+    held = _log(uri, "briefing_scripted@heldout", LEVELS, split="holdout", cases=8)
+    return uri, {"earlier": ran, "newer": ran2, "rescored": again, "held": held}
+
+
+def test_a_rescored_run_is_a_baseline_and_never_the_latest(tmp_path):
+    uri, ids = _store(tmp_path)
+    snap = export(tmp_path / "t.json", uri=uri, insights={"systems": {}})
+    runs = {r["run_id"]: r for r in snap["runs"]}
+    copy = runs[ids["rescored"]]
+    assert copy["baseline"] is True and copy["rescored_from"] == ids["earlier"]
+    assert "baseline" not in runs[ids["newer"]] and "rescored_from" not in runs[ids["newer"]]
+    assert [r["run_id"] for r in snap["latest"]] == [ids["newer"]]  # newest run that ran the system, not the newest row
+
+
+def test_a_held_out_run_is_left_out_unless_asked_and_has_run_level_scores_only(tmp_path):
+    uri, ids = _store(tmp_path)
+    plain = export(tmp_path / "a.json", uri=uri, insights={"systems": {}})
+    assert ids["held"] not in {r["run_id"] for r in plain["runs"]} and "holdout" not in plain
+    assert "heldout" not in (tmp_path / "a.json").read_text(encoding="utf-8")
+    asked = export(tmp_path / "b.json", uri=uri, insights={"systems": {}}, include_heldout=True)
+    held = next(r for r in asked["runs"] if r["run_id"] == ids["held"])
+    assert held["split"] == "holdout" and held["cases"] == 8 and held["metrics"]["key_fact_recall_pooled"] == 0.85
+    assert [r["run_id"] for r in asked["holdout"]] == [ids["held"]]
+    assert ids["held"] not in {r["run_id"] for r in asked["latest"]}  # a held-out score is never a dev "latest"
+
+
+def test_a_held_out_run_has_no_per_case_row(tmp_path, monkeypatch):
+    """The per-case block comes from insights, which never reads a held-out run: with the store as it is, a held-out run
+    in the store adds no row, question, fact or answer to the snapshot, whatever the flag."""
+    from eval.harness import insights as module
+    from eval.harness import telemetry_export as te
+
+    uri, ids = _store(tmp_path)
+    seen = []
+    real = module._read_store
+    monkeypatch.setattr(module, "_read_store", lambda path, exclude=False: seen.append(path) or real(path, exclude))
+    monkeypatch.setattr(te, "_labels", lambda: {})
+    monkeypatch.setattr(te, "build", lambda stores, pairs, **kw: module.build(stores, [], **kw))
+    snap = export(tmp_path / "t.json", uri=uri, include_heldout=True)
+    systems = {s["system"] for s in snap["cases"]["systems"]}
+    assert not any("heldout" in s for s in systems) and seen
+    assert ids["held"] not in {s["run_id"] for s in snap["cases"]["systems"]}
+
+
+def test_insights_leave_out_rescored_runs_and_do_not_compare_across_scoring_rules(tmp_path):
+    from eval.harness import insights as module
+
+    uri, ids = _store(tmp_path)
+    db = tmp_path / "m.db"
+    kept = module._read_store(db, exclude_rescored=True)
+    assert {p["run_id"][:8] for p in kept} == {ids["earlier"], ids["newer"]}
+    assert {p["run_id"][:8] for p in module._read_store(db)} == {ids["earlier"], ids["newer"], ids["rescored"]}
+    assert {p["run_id"][:8]: p["levels"] for p in kept} == {ids["earlier"]: False, ids["newer"]: True}
+
+
+def test_a_run_says_which_scoring_rule_it_was_scored_with():
+    from types import SimpleNamespace
+
+    from eval.harness.telemetry_export import _run, scoring_version
+
+    assert scoring_version(LEVELS) == "2026-12-08" and scoring_version({"key_fact_recall_pooled": 1.0}) == "before-2026-12-08"
+    assert scoring_version({"claims_reconcile": 1.0}) is None  # a run with no key facts has no scoring rule to name
+    run = SimpleNamespace(info=SimpleNamespace(run_id="abcdef0123456789", start_time=0, end_time=60000),
+                          data=SimpleNamespace(params={"system": "briefing_agent", "cases": "24"}, tags={"lane": "briefing"},
+                                               metrics={f"{k}": v for k, v in LEVELS.items()}))
+    out = _run(run)
+    assert out["scoring_version"] == "2026-12-08"
+    run.data.tags["system"] = "reference@BXC"
+    assert _run(run)["control"] is True  # a Lipidara control is a control too
+    m = out["metrics"]
+    assert m["key_fact_recall_visible_pooled"] == 0.9 and m["key_fact_recall_anywhere_pooled"] == 1.0 and m["checks_unrun"] == 0.0
+
+
+def test_the_bundled_snapshot_has_no_case_text_for_held_out_runs():
+    from pathlib import Path
+
+    from eval.harness.telemetry_export import OUT
+
+    snap = json.loads(Path(OUT).read_text(encoding="utf-8"))
+    held = [r for r in snap["runs"] if r.get("split") == "holdout"]
+    for r in held:
+        assert set(r["metrics"]) and "cases" in r and isinstance(r["cases"], int)
+    assert not any("heldout" in s["system"] for s in snap.get("cases", {}).get("systems", []))
+    assert {r["run_id"] for r in snap.get("holdout", [])} <= {r["run_id"] for r in held}
+    assert all(r.get("baseline") is None or r["rescored_from"] for r in snap["runs"])
+    assert not any(r.get("baseline") for r in snap["latest"])

@@ -5,6 +5,12 @@ export type TelemetryRun = {
   run_id: string; started: string; minutes: number | null; system: string; model: string | null; lane: string
   control: boolean; cases: number; reruns: number; judge: string; code_version: string; data_version: string
   metrics: Record<string, number>; judge_metrics: Record<string, number>
+  // A re-scored copy of an older run (never the latest run of a system): the run it copies, and the baseline marker
+  rescored_from?: string; baseline?: boolean
+  // "holdout": questions an independent author wrote and the system never saw; run-level scores only, no per-case rows
+  split?: "holdout"
+  // "2026-12-08": scored with the key-fact levels and the audited labels; "before-2026-12-08": the earlier rule; absent: no key facts
+  scoring_version?: string
 }
 // Per-case table (core-011 FR-009): ids, labels, scores and marks only. The server sends it to analysts and the test login.
 export type CaseRow = {
@@ -22,6 +28,7 @@ export type CaseTable = {
 }
 export type Telemetry = {
   exported: string | null; note: string; targets?: Record<string, number>; latest: TelemetryRun[]; runs: TelemetryRun[]
+  holdout?: TelemetryRun[]  // the newest held-out run of each system; present only when the export was made with them
   cases?: { generated: string | null; targets?: Record<string, number>; systems: CaseTable[] }
 }
 
