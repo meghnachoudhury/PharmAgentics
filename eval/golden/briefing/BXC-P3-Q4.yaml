@@ -31,7 +31,7 @@ story_text: As Diana, I want continuing stories marked with their trend, so that
 given: a story that has run for months.
 when: the Lipidara (BXC) brief runs.
 then: it is marked "continuing," states the direction (worse, now flat), and is not rediscovered as new.
-reference_answer: The Metacora story is continuing, in its 31st week. Its share of the basket, averaged over 4-week blocks, went 2.2%, 6.7%, 9.8%, 12.0%, 13.1%, 13.8%, 15.3% and 15.2%. Lipidara's share over the same blocks went 34.7%, 33.2%, 31.5%, 31.1%, 30.4%, 30.9%, 29.8% and 29.7%. It is worse than at launch but has flattened for the last 8 weeks. That week Lipidara held 29.4% and Metacora 15.2%, against 15.0% for Metacora the week before.
+reference_answer: The Metacora story is continuing, in its 31st week. Its share of the basket, averaged over 4-week blocks, went 2.2%, 6.7%, 9.8%, 12.0%, 13.1%, 13.8%, 15.3% and 15.2%. Lipidara's share over the same blocks went 34.7%, 33.2%, 31.5%, 31.1%, 30.4%, 30.9%, 29.8% and 29.7%. It is worse than at launch but has flattened for the last 8 weeks. That week Lipidara held 29.4% and Metacora 15.2%, against 15.0% for Metacora the week before. The comparison weeks include the week of 2026-09-07 (Labor Day week), a holiday week, which is kept.
 must_not_say:
   text: '"New: competitor gaining share."'
   phrases:

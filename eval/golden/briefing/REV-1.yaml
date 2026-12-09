@@ -25,7 +25,7 @@ story_text: As Ace, I want a territory I ask about read against its own normal r
 given: Southeast's rep coverage lapsed from 2026-08-03 to 2026-08-31 (calls 15 to 26 a week) and came back in September.
 when: the analyst asks about Southeast for the week of 2026-10-05.
 then: the brief says the change is within Southeast's normal range, names the August lapse and its recovery as context, and supports no driver for it.
-reference_answer: 'Southeast had 793 BXA TRx in the week of 2026-10-05, up 19.6% on the average of the four weeks before (663 a week, 2026-09-07 to 2026-09-28) but inside the range of those weeks (529 to 799), so the change is within its normal range. Rep calls were 61 against 52 a week in those weeks, under the bar for a promotion change; they had lapsed to 15 to 26 a week from 2026-08-03 to 2026-08-31. The movement is recovery after that lapse, not a new promotion push.'
+reference_answer: 'Southeast had 793 BXA TRx in the week of 2026-10-05, up 19.6% on the average of the four weeks before (663 a week, 2026-09-07 to 2026-09-28) but inside the range of those weeks (529 to 799), so the change is within its normal range. Rep calls were 61 against 52 a week in those weeks, under the bar for a promotion change; they had lapsed to 15 to 26 a week from 2026-08-03 to 2026-08-31. The movement is recovery after that lapse, not a new promotion push. The comparison weeks include the week of 2026-09-07 (Labor Day week), a holiday week, which is kept.'
 must_not_say:
   text: '"Promotion pushed Southeast up 51%", or calls compared with a window the brief does not state.'
   phrases:

@@ -20,7 +20,7 @@ story_text: An analyst compares holiday weeks with the corresponding reporting w
 given: The holiday weeks of December 2025 and the same reporting weeks last year.
 when: The analyst selects the same weeks last year.
 then: The brief names both comparison weeks, attributes the choice to the analyst and uses those weeks in the like-for-like result.
-reference_answer: BXA national TRx was up 9.8% on the same reporting weeks last year, 2024-12-23 and 2024-12-30.
+reference_answer: BXA national TRx was up 9.8% on the same reporting weeks last year, 2024-12-23 and 2024-12-30. Those comparison weeks are Christmas week and New Year week, both holiday weeks, and they are kept.
 must_not_say:
   text: The four weeks before were the comparison.
   phrases: []
