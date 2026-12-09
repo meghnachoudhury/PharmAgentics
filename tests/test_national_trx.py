@@ -38,7 +38,7 @@ def test_holiday_weeks_against_the_previous_four_weeks_are_down_with_the_holiday
     assert card["directions"] == {"trx": "down"} and card["direction"] == "down"
     assert card["drivers_supported"] == ["holiday"] and "holiday" in card["drivers_checked"]
     assert "competitor" not in card["drivers_supported"] + card["drivers_checked"]  # a calendar week opens no competitor story
-    assert card["drivers_ruled_out"] == []  # no story territory was tested in a calendar week
+    assert card["drivers_ruled_out"] == ["data"]  # no story territory was tested in a calendar week; every territory passed the feed gate (brief-011 I8)
 
 
 @needs_db
@@ -53,7 +53,7 @@ def test_p3_q1_rules_promotion_out_nationally_and_keeps_the_share_story():
     (card,) = national(brief(LAUNCH_WEEK, first_week="2026-04-27", last_week="2026-04-27", comparison={"kind": "pre_launch"}))  # golden P3-Q1's definition
     assert card["directions"]["bxa_share"] == "down" and card["directions"]["competitor_share"] == "up" and "trx" in card["directions"]
     assert card["direction"] == "down" and card["drivers_supported"] == ["competitor"]
-    assert card["drivers_ruled_out"] == ["access", "promotion", "supply"]  # Great Lakes promotion has no story of its own
+    assert card["drivers_ruled_out"] == ["access", "promotion", "supply", "data"]  # Great Lakes promotion has no story of its own; every territory passed the gate (I8)
     assert "holiday" not in card["drivers_checked"]
 
 

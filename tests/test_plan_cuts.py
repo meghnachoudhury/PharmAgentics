@@ -15,6 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agents" / "brand-briefing"))
 
+from deliberate_text import DELIBERATE  # noqa: E402
 from pharmagentics.api.views import leadership_sections  # noqa: E402
 from pharmagentics.tools import DEFAULT_DB, Registry, memo, splits, stages  # noqa: E402
 from pharmagentics.tools.definition import Definition  # noqa: E402
@@ -251,7 +252,11 @@ def test_the_shrink_brings_p4_q1_back_inside_the_analyst_budget():
     # UAT review 3.7: a brief about one territory now opens §1 with that territory's change. That line is a deliberate
     # addition of its own (the budget was set before it), so the shrink is judged on the words without it.
     lead = next(x for x in env["sections"][0]["text"].splitlines() if x.startswith("Great Lakes: "))
-    assert count_words(env["sections"]) - memo._words(lead) <= WORD_BUDGET["analyst"]
+    # brief-011 (2026-12-08) adds Assumptions sentences of its own (the national data check, the holiday weeks the comparison holds,
+    # "in the period ... of the stories"); the budget was set with the five words "Holiday weeks are left out.", so those words are judged apart.
+    import re
+    added = sum(memo._words(m.group(0)) for pattern in DELIBERATE for m in re.finditer(pattern, env["answer"])) - memo._words("Holiday weeks are left out.")
+    assert count_words(env["sections"]) - memo._words(lead) - added <= WORD_BUDGET["analyst"]
     stories = [x for x in env["sections"] if x["number"].startswith("3.") and (x.get("card") or {}).get("territory") == "GREAT_LAKES"]
     assert stories and not stories[0]["text"] and stories[0]["card"]["headline"] and "Checked, in this order" in stories[0]["detail"]
     assert "Checked, in this order" in env["answer"]  # nothing left the scored answer
