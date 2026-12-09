@@ -69,15 +69,18 @@ def period(reg, weeks, baseline, **fields) -> stages.Period:
 
 # User Story 2: P4-Q2 states both golden facts ------------------------------------------------------------------
 
-def test_p4_q2_states_both_must_state_facts(review):
-    from eval.harness.scorers import key_fact_counts
+def test_p4_q2_states_both_segment_facts(review):
+    """The two segment figures the review must print. Since the golden audit of 2026-12-08 (rulings R6, R7) they are
+    context facts (small cells), and the case's must facts are the two territory totals; the review still states them."""
+    from eval.harness.numbers import extract
+    from eval.harness.scorers import fact_stated
 
-    env, expected = review
-    must = {f["id"] for f in expected["key_facts"] if f.get("needs") == "segment_pct"}
-    assert must == {"gl_cash_change_pct", "se_commercial_change_pct"}
-    stated, missing, total = key_fact_counts(env, expected)
-    assert not must & set(missing), missing
-    assert stated == total == 2
+    env, _ = review
+    facts = [f for f in golden("P4-Q2").facts if f.needs == "segment_pct"]
+    assert {f.id for f in facts} == {"gl_cash_change_pct", "se_commercial_change_pct"}
+    found = extract(env["answer"])
+    for f in facts:
+        assert fact_stated({"id": f.id, "value": f.value, "exact": f.value, "tolerance": f.tolerance, "percent": True}, found), f.id
 
 
 @pytest.mark.parametrize("fact_id, printed", [("gl_cash_change_pct", "Cash down 31% (small cell: noisy)"),
@@ -85,10 +88,10 @@ def test_p4_q2_states_both_must_state_facts(review):
 def test_the_printed_value_equals_the_golden_sql_at_its_precision(review, reg, fact_id, printed):
     """Great Lakes cash on 2026-02-02 to 02-23 against 2026-01-05 to 01-26, Southeast commercial on 2026-08-03 to 08-31
     against July: what the review prints is the golden SQL's value (exact -31.4 and -30.1, printed whole)."""
-    env, expected = review
-    sql = next(f.sql for f in golden("P4-Q2").facts if f.id == fact_id)  # the golden query, run on the governed view
-    exact = reg.scalar(sql)
-    assert exact == pytest.approx(next(f["exact"] for f in expected["key_facts"] if f["id"] == fact_id))
+    env, _ = review
+    fact = next(f for f in golden("P4-Q2").facts if f.id == fact_id)  # the golden query, run on the governed view
+    exact = reg.scalar(fact.sql)
+    assert round(exact) == fact.value
     assert printed.split(" down ")[1].split("%")[0] == f"{abs(exact):.0f}"  # Briefing percent: whole from 10% (brief-008 FR-016)
     assert printed in env["answer"]
 
