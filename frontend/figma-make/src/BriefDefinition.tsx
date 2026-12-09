@@ -1,13 +1,13 @@
-import type { BriefDefinition, Comparison, GrainLevel, MeasureChoice, ProposedDefinition, RelativeTo, TerritoriesCounted } from "./agent/briefingApi"
+import type { BriefDefinition, Comparison, GrainLevel, HolidayWeeks, MeasureChoice, ProposedDefinition, RelativeTo, TerritoriesCounted } from "./agent/briefingApi"
 
 // brief-010 FR-000b and FR-000e: the selectors of the brief definition that the period and comparison pickers do not
-// cover (territories counted, measure, grain, relative to), the words that state a whole definition, and the checks on
+// cover (territories counted, measure, grain, relative to, and what to do with a holiday week in the comparison), the words that state a whole definition, and the checks on
 // a definition the question reader proposes. Each selector takes one or more values; the first drives the stories and
 // cards (the form calls it Main), the rest add labelled figures beside it ("Also show beside it"). Grain has no main:
 // the server sorts it into a fixed order, so it is plain checkboxes. Every selector has a pre-selected value; nothing
 // is locked or hidden.
 
-export type DefinitionChoices = { territories: TerritoriesCounted[]; measure: MeasureChoice[]; grain: GrainLevel[]; relative_to: RelativeTo[] }
+export type DefinitionChoices = { territories: TerritoriesCounted[]; measure: MeasureChoice[]; grain: GrainLevel[]; relative_to: RelativeTo[]; holiday_weeks: HolidayWeeks }
 export type DefinitionField = keyof DefinitionChoices
 
 export const GRAIN_LEVELS: [GrainLevel, string][] = [
@@ -18,10 +18,11 @@ export const TERRITORY_OPTIONS: [TerritoriesCounted, string][] = [
 ]
 export const MEASURE_OPTIONS: [MeasureChoice, string][] = [["trx", "TRx"], ["nbrx", "NBRx (new patients)"]]
 export const RELATIVE_OPTIONS: [RelativeTo, string][] = [["other_territories", "The other territories"], ["national", "National"], ["none", "Nothing"]]
+export const HOLIDAY_OPTIONS: [HolidayWeeks, string][] = [["keep", "Keep"], ["leave_out", "Leave out"]]
 
 /** The pre-selected values. They reproduce the brief made before brief-010. */
 export const DEFAULT_CHOICES: DefinitionChoices = {
-  territories: ["like_for_like"], measure: ["trx"], grain: GRAIN_LEVELS.map(([id]) => id), relative_to: ["other_territories"],
+  territories: ["like_for_like"], measure: ["trx"], grain: GRAIN_LEVELS.map(([id]) => id), relative_to: ["other_territories"], holiday_weeks: "keep",
 }
 
 // What each choice does, in plain words, shown beside it on the form.
@@ -33,6 +34,9 @@ const TERRITORY_NOTES: Record<TerritoriesCounted, string> = {
 const MEASURE_NOTES: Record<MeasureChoice, string> = { trx: "All prescriptions", nbrx: "Patients new to the brand" }
 const RELATIVE_NOTES: Record<RelativeTo, string> = {
   other_territories: "Each territory's change against the rest", national: "Against the national change", none: "Each change stated alone",
+}
+const HOLIDAY_NOTES: Record<HolidayWeeks, string> = {
+  keep: "Use the comparison weeks as stated; the brief names any holiday week among them", leave_out: "Drop holiday weeks from the comparison; the window is not extended",
 }
 const GRAIN_NOTES: Record<GrainLevel, string> = {
   national: "The KPI strip, the trend chart and the Metacora story", territory: "The territory table and territory stories",
@@ -50,12 +54,13 @@ const sameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((v, i)
 /** True when the choices are the pre-selected ones (the grain in any order: the server sorts it). */
 export function isDefaultChoices(c: DefinitionChoices): boolean {
   return sameList(c.territories, DEFAULT_CHOICES.territories) && sameList(c.measure, DEFAULT_CHOICES.measure) &&
-    sameList(c.relative_to, DEFAULT_CHOICES.relative_to) && c.grain.length === GRAIN_LEVELS.length && GRAIN_LEVELS.every(([id]) => c.grain.includes(id))
+    sameList(c.relative_to, DEFAULT_CHOICES.relative_to) && c.holiday_weeks === DEFAULT_CHOICES.holiday_weeks && c.grain.length === GRAIN_LEVELS.length && GRAIN_LEVELS.every(([id]) => c.grain.includes(id))
 }
 
 const NONE_CHOSEN: Record<DefinitionField, string> = {
   territories: "Choose at least one way to count territories.", measure: "Choose at least one measure.",
   grain: "Choose at least one level of detail.", relative_to: "Choose at least one thing to set the change against.",
+  holiday_weeks: "Choose whether to keep or leave out holiday weeks.",
 }
 export function fieldError(c: DefinitionChoices, field: DefinitionField): string | null {
   return c[field].length === 0 ? NONE_CHOSEN[field] : null
@@ -84,6 +89,11 @@ export function proposedChoices(def: ProposedDefinition | null | undefined): { c
   const measure = def.measure == null ? null : asList(def.measure as string | string[]).flatMap(m => m === "both" ? ["trx", "nbrx"] : [m])
   const problem = take("territories", def.territories, TERRITORY_OPTIONS, "territories counted") ?? take("measure", measure, MEASURE_OPTIONS, "measures") ??
     take("grain", def.grain, GRAIN_LEVELS, "levels of detail") ?? take("relative_to", def.relative_to, RELATIVE_OPTIONS, "comparison bases")
+  if (!problem && def.holiday_weeks != null) {
+    if (!HOLIDAY_OPTIONS.some(([id]) => id === def.holiday_weeks)) return { error: "The proposed holiday weeks choice is not valid." }
+    choices.holiday_weeks = def.holiday_weeks
+    fields.push("holiday_weeks")
+  }
   return problem ? { error: problem } : { choices, fields }
 }
 
@@ -113,6 +123,7 @@ export function definitionLines(d: BriefDefinition, labelWeek: (iso: string) => 
   const grain = asList(d.grain)
   lines.push(["Detail", (grain.length ? grain : GRAIN_LEVELS.map(([id]) => id)).map(g => optionLabel(GRAIN_LEVELS, g).toLowerCase()).join(", ")])  // no main: grain order means nothing
   lines.push(["Set against", listWords(asList(d.relative_to).map(r => r === "none" ? "nothing" : optionLabel(RELATIVE_OPTIONS, r).toLowerCase()))])
+  lines.push(["Holiday weeks in the comparison", d.holiday_weeks === "leave_out" ? "left out" : "kept"])
   return lines
 }
 
@@ -176,6 +187,18 @@ function MainChoice<T extends string>({ label, options, notes, value, onChange, 
   </fieldset>
 }
 
+/** Holiday weeks in the comparison: keep (the default) or leave out. Two radios, each with what it does; no extras. */
+function HolidayChoice({ value, onChange, label, proposed, disabled, error, id }: Shared & { value: HolidayWeeks; onChange: (value: HolidayWeeks) => void }) {
+  return <fieldset className="min-w-0 space-y-1.5" disabled={disabled} aria-describedby={error ? `${id}-error` : undefined}>
+    <legend className="mb-1 text-xs font-medium text-muted">{label}<Proposed show={proposed}/></legend>
+    {HOLIDAY_OPTIONS.map(([opt, name]) => <label key={opt} data-tip={HOLIDAY_NOTES[opt]} className="group relative flex w-fit items-center gap-2">
+      <input type="radio" name={`${id}-choice`} checked={value === opt} aria-describedby={`${id}-${opt}-note`} onChange={() => onChange(opt)}/>
+      <span className="text-sm text-ink">{name}</span><OptionNote id={`${id}-${opt}-note`} text={HOLIDAY_NOTES[opt]}/>
+    </label>)}
+    {error && <p id={`${id}-error`} role="status" className="text-xs text-neg">{error}</p>}
+  </fieldset>
+}
+
 /** Grain: which levels of detail the brief carries. Plain checkboxes, each with what it adds. */
 function GrainChoice({ value, onChange, label, proposed, disabled, error, id }: Shared & { value: GrainLevel[]; onChange: (value: GrainLevel[]) => void }) {
   return <fieldset className="min-w-0 space-y-1.5" disabled={disabled} aria-describedby={error ? `${id}-error` : undefined}>
@@ -209,5 +232,6 @@ export function DefinitionPicker({ value, onChange, proposed, disabled }: Props)
       <MainChoice options={RELATIVE_OPTIONS} notes={RELATIVE_NOTES} value={value.relative_to} onChange={set("relative_to")} {...common("relative_to", "Relative to")}/>
     </div>
     <GrainChoice value={value.grain} onChange={set("grain")} {...common("grain", "Grain")}/>
+    <HolidayChoice value={value.holiday_weeks} onChange={set("holiday_weeks")} {...common("holiday_weeks", "Holiday weeks in the comparison")}/>
   </div>
 }

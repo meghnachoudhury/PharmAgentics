@@ -325,8 +325,8 @@ def test_blocks_follow_the_schema_for_a_one_week_brief():
     assert "Metacora holds 16%" in story["card"]["headline"] and story["card"]["headline_citations"]
     card = story["card"]  # brief-010 FR-006: the national card
     assert (card["territory"], card["cut"], card["drivers_supported"]) == ("NATIONAL", None, ["competitor"])
-    assert set(card["drivers_ruled_out"]) <= {"access", "promotion", "supply"}  # only drivers every territory rules out (packet N)
-    assert card["drivers_checked"] == ["competitor"] + card["drivers_ruled_out"]
+    assert set(card["drivers_ruled_out"]) <= {"access", "promotion", "supply", "data"}  # only drivers every territory rules out (packet N); data when every territory passed the gate (brief-011 I8)
+    assert card["drivers_checked"] == ["competitor"] + [{"data": "data quality"}.get(d, d) for d in card["drivers_ruled_out"]]
     assert card["direction"] == card["directions"]["bxa_share"] in ("up", "down", "flat")
     assert "detail" in by_number(env)["6"] and "Glossary" in by_number(env)["6"]["detail"]
 
@@ -407,8 +407,8 @@ def test_card_driver_lists_use_the_evals_ids_and_leave_inconclusive_checks_out()
 
 NATIONAL_ANCHORS = {  # the dev anchors: (question, BXA share, Metacora share, drivers ruled out in every story territory)
     "P3-Q1": ("Week of 2026-04-27: What changed this week that I need to know about?", "flat", "up", ["access", "promotion", "supply"]),
-    "P3-Q4": ("Week of 2026-09-28: Is this new or the same issue as last week, and is it getting better or worse?", "up", "flat", ["access", "supply"]),
-    "P1-Q5": ("Week of 2026-06-08: Am I confident nothing material was left out?", "down", "up", ["access", "promotion"]),
+    "P3-Q4": ("Week of 2026-09-28: Is this new or the same issue as last week, and is it getting better or worse?", "up", "flat", ["access", "supply", "data"]),
+    "P1-Q5": ("Week of 2026-06-08: Am I confident nothing material was left out?", "down", "up", ["access", "promotion", "data"]),
 }
 
 
@@ -426,7 +426,7 @@ def test_the_competitor_story_is_one_national_card_with_a_direction_for_each_mea
     (card,) = _national_cards(env)  # at most one a brief
     assert card["cut"] is None and card["drivers_supported"] == ["competitor"]
     assert card["drivers_ruled_out"] == ruled_out  # from the territory checks, by code (P1-Q5: supply is live in Pacific)
-    assert card["drivers_checked"] == ["competitor"] + [{"promotion": "promotion"}.get(d, d) for d in ruled_out]
+    assert card["drivers_checked"] == ["competitor"] + [{"data": "data quality"}.get(d, d) for d in ruled_out]
     assert {k: v for k, v in card["directions"].items() if k != "trx"} == {"bxa_share": bxa, "competitor_share": bxe}
     assert card["directions"]["trx"] in ("up", "down", "flat") and card["direction"] == bxa  # share story first; national TRx beside it (packet NC)
     assert not re.search(r"\{c\d+\}", card["headline"]) and card["headline_citations"]  # filled, and every number cited

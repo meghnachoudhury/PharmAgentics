@@ -125,6 +125,7 @@ def test_the_mentor_southeast_week():
             for d in DAY.findall(e.get("query") or "") if d > "2020-01-01"}
     assert read and read <= allowed, sorted(read - allowed)
     assert "reference weeks" not in text
+    assert "The comparison weeks include 2026-09-07 (Labor Day week), a holiday week; it is kept." in text  # brief-011 I10
     # REV-1: within its normal range, so promotion is not credited; the lapse it recovered from is named as context.
     assert "Promotion: not credited. Southeast moved within its normal range" in text
     assert "Calls came back after the promotion lapse of 2026-08-03 to 2026-08-31." in text
@@ -134,3 +135,205 @@ def test_the_mentor_southeast_week():
     assert "Metacora's local share: 2026-07-06 to 2026-09-28." in text  # the competitor check's weeks, stated
     # Review C-13: Metacora's direction reads the stated comparison weeks, like the chart, not a window eight weeks back.
     assert "still growing" not in text and "week 31 since launch, share flat on the comparison weeks." in text
+
+
+# brief-011 I7 and I8: the brief's behaviours are stated in its printed Assumptions, and the cards follow what is printed -----
+
+def _brief(case, holiday: str | None = None) -> dict:
+    key = (case.id, holiday)
+    if key not in _briefs:
+        _briefs[key] = _predict(case, holiday)
+    return _briefs[key]
+
+
+_briefs: dict[tuple, dict] = {}
+
+
+def _predict(case, holiday: str | None = None) -> dict:
+    from eval.harness.systems import BriefingScripted, briefing_question, definition_option
+    scripted = BriefingScripted([])
+    inputs = case.inputs()
+    sent = briefing_question(inputs["question"], inputs.get("intent") or "brief")
+    options = {"comparison": inputs["comparison"]} if inputs.get("comparison") else {}
+    definition = inputs.get("definition")
+    if holiday is not None:  # the selector under test, over the case's own definition
+        definition = {**(definition or {}), "holiday_weeks": holiday}
+    return scripted.predict(sent, **options, **definition_option(scripted.predict, definition), brand_id=case.brand)
+
+
+def printed(envelope: dict) -> dict[str, str]:
+    """The Assumptions block as printed: item label -> its text. The block is at most five items (brief-008 FR-004)."""
+    text = envelope["answer"]
+    items = []
+    for line in text[text.index("Assumptions:"):].splitlines()[1:]:
+        if not line.startswith("- "):
+            break  # the block ends where the Method paragraph starts
+        items.append(line[2:])
+    assert len(items) <= 5, items
+    return {item.split(":", 1)[0]: item for item in items}
+
+
+def _period(case):
+    from pharmagentics.tools import Registry, stages
+    inputs = case.inputs()
+    reg = Registry()
+    try:
+        from eval.harness.systems import briefing_question
+        sent = briefing_question(inputs["question"], inputs.get("intent") or "brief")
+        return stages.resolve(reg, sent, case.brand, definition=inputs.get("definition"))
+    finally:
+        reg.close()
+
+
+def _plan_cards(envelope: dict):
+    for section in envelope.get("sections") or []:
+        card = section.get("card")
+        if isinstance(card, dict) and str(card.get("cut") or "").startswith("plan:"):
+            yield section, card
+
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: f"{c.brand}-{c.story}")
+def test_a_competitors_formulary_move_is_stated_labelled_and_credited_only_beyond_the_range(case):
+    """I7: a plan card opened by another product's formulary move is labelled competitive intelligence, the Assumptions'
+    Drivers line states that move (product, plan, territory, month), and the card credits `competitor` only when the
+    plan's own change is outside its normal range (`stages.plan_within_normal_range`, the rule I6 applies to a territory)."""
+    from pharmagentics.tools import Registry, stages
+    out = _brief(case)
+    cards = [(s, c) for s, c in _plan_cards(out) if "Competitive intelligence:" in s["text"] or "competitor" in c.get("drivers_supported", [])]
+    if not cards:  # a stated move may open no card: the plan's TRx did not move the way it predicts
+        return
+    drivers = printed(out)["Drivers"]
+    assert "Competitive intelligence:" in drivers, f"{case.story}: a competitor-opened plan card, and the Assumptions do not state the move"
+    p, reg = _period(case), Registry()
+    try:
+        for section, card in cards:
+            line = next((l for l in section["text"].splitlines() if l.startswith("Competitive intelligence:")), None)
+            assert line, f"{case.story}: {section['title']} credits competitor without a competitive intelligence line"
+            month = DAY.search(line).group(1)
+            assert month in drivers, f"{case.story}: the card's change effective {month} is not in the Assumptions"
+            terr, plan = card["territory"], card["cut"][5:]
+            inside = stages.plan_within_normal_range(reg, case.brand, p.weeks, p.baseline, terr, plan)
+            assert ("competitor" in card["drivers_supported"]) == (not inside), \
+                f"{case.story}: {section['title']} credits competitor={'competitor' in card['drivers_supported']} with the plan inside its range={inside}"
+            assert inside == ("not credited as a driver" in line)
+    finally:
+        reg.close()
+
+
+NATIONAL_DATA = re.compile(r"National data: (ruled out|not ruled out, (.+?) did not pass)")
+HEADLINE = re.compile(r"Like for like on (\d+) of (\d+) territories")
+
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: f"{c.brand}-{c.story}")
+def test_national_data_is_ruled_out_only_when_every_territory_passed(case):
+    """I8: the national card lists `data` as ruled out only when the printed like-for-like line says every territory's feed
+    passed the gate in every week compared, and the line agrees with the headline's count of territories."""
+    out = _brief(case)
+    line = printed(out)["Like for like"]
+    said = NATIONAL_DATA.search(line)
+    national = [c["drivers_ruled_out"] for s in out.get("sections") or [] if isinstance(c := s.get("card"), dict) and c.get("territory") == "NATIONAL"]
+    listed = any("data" in ruled for ruled in national)
+    if not said:
+        assert not listed, f"{case.story}: data ruled out on a national card, and the Assumptions do not say so"
+        return
+    assert listed == (said.group(1) == "ruled out"), f"{case.story}: the national card and the printed line disagree: {national} / {said.group(0)}"
+    headline = HEADLINE.search(out["answer"])
+    if headline:
+        passed, total = map(int, headline.groups())
+        assert (passed == total) == (said.group(1) == "ruled out"), f"{case.story}: {headline.group(0)} against {said.group(0)}"
+        if said.group(2):
+            assert len(re.split(r", | and ", said.group(2))) == total - passed, f"{case.story}: {said.group(0)} against {headline.group(0)}"
+
+
+# brief-011 I10: holiday weeks in the comparison are named (keep) or left out and named (leave_out) ---------------------
+
+HOLIDAY_KEPT = re.compile(r"The comparison weeks include (.+?), (?:a holiday week|holiday weeks); (?:it is|they are) kept\.")
+HOLIDAY_LEFT = re.compile(r"Left out of the comparison as holiday weeks: (.+?); the window is not extended\.")
+HOLIDAY_ALL = re.compile(r"Every comparison week is a holiday week \((.+?)\), so they are kept\.")
+
+
+def holiday_calendar() -> set[str]:
+    """Holiday weeks by the calendar the period's own calendar mode reads: holiday_flag or plan_year_reset."""
+    import duckdb
+    from eval.harness.paths import DATABASE
+    with duckdb.connect(str(DATABASE), read_only=True) as con:
+        return {w for (w,) in con.execute("select week_start::varchar from raw.calendar where holiday_flag = 1 or plan_year_reset = 1").fetchall()}
+
+
+def comparison_line(out: dict) -> str:
+    return printed(out)["Comparison weeks"]
+
+
+def stated_comparison(line: str) -> set[str]:
+    """The comparison weeks the printed line states: a range, or a list of weeks (a hole left by a week left out)."""
+    head = line.split(". Source:")[0]
+    spans = SPAN.findall(head)
+    if spans:
+        return set().union(*(_mondays(a, b) for a, b in spans))
+    return set(DAY.findall(head))
+
+
+def named(sentence: re.Match | None) -> set[str]:
+    return set(DAY.findall(sentence.group(1))) if sentence else set()
+
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: f"{c.brand}-{c.story}")
+def test_the_comparison_line_names_each_holiday_week_it_holds(case):
+    """I10, for both values of the selector, across every golden case of both brands: `keep` (the default) leaves the
+    comparison as stated and names each holiday week in it; `leave_out` removes them, names each, and everything still
+    reads only stated weeks (I1, I2). No brief names a holiday week that is not in its comparison."""
+    holidays = holiday_calendar()
+    kept, left = _brief(case, "keep"), _brief(case, "leave_out")
+    default = _brief(case)
+    assert default["answer"] == kept["answer"], f"{case.story}: the default is not `keep`"
+    if "Comparison weeks" not in printed(kept):  # a Promotion review has its own lapse comparison, which the selector does not touch
+        assert left["answer"] == kept["answer"], f"{case.story}: the selector changed a brief with no comparison weeks"
+        return
+    line = comparison_line(kept)
+    in_comparison = stated_comparison(line)
+    stated_holidays = in_comparison & holidays
+    assert named(HOLIDAY_KEPT.search(line)) == stated_holidays, f"{case.story}: {line}"
+    assert not HOLIDAY_LEFT.search(line) and not HOLIDAY_ALL.search(line)
+    assert not unstated(kept), f"{case.story} reads weeks the brief does not state: {unstated(kept)}"
+    left_line = comparison_line(left)
+    after = stated_comparison(left_line)
+    every = HOLIDAY_ALL.search(left_line)
+    if not stated_holidays:
+        assert after == in_comparison and not HOLIDAY_LEFT.search(left_line) and not every, f"{case.story}: nothing to leave out"
+    elif after == in_comparison:  # no other week would remain: kept, and the line says so
+        assert every and named(every) == stated_holidays and not HOLIDAY_LEFT.search(left_line), f"{case.story}: {left_line}"
+    else:
+        assert after == in_comparison - holidays and not (after & holidays), f"{case.story}: {left_line}"
+        assert named(HOLIDAY_LEFT.search(left_line)) == stated_holidays and not HOLIDAY_KEPT.search(left_line) and not every
+    screen = re.search(r"The material-change screen leaves out the holiday weeks (.+?)\.(?: |$)", left_line)
+    if screen:  # the screen window's own holiday weeks: real holiday weeks, named
+        assert named(screen) and named(screen) <= holidays, f"{case.story}: {left_line}"
+    assert not unstated(left), f"{case.story} reads weeks the brief does not state under leave_out: {unstated(left)}"
+    assert len(printed(left)) <= 5
+
+
+def test_the_mentor_southeast_week_names_labor_day_week_and_leave_out_drops_it():
+    sys.path.insert(0, str(ROOT / "agents" / "brand-briefing"))
+    from briefing_baseline.pipeline import answer
+    question = "Week of Oct 5, 2026 in Southeast: How did BXA do?"
+    kept = answer(question)["answer"]
+    assert "Comparison weeks: the four weeks before (2026-09-07 to 2026-09-28). Source: the brief's default rule." in kept
+    assert "The comparison weeks include 2026-09-07 (Labor Day week), a holiday week; it is kept." in kept
+    left = answer(question, definition={"holiday_weeks": "leave_out"})["answer"]
+    assert "the three weeks before (2026-09-14 to 2026-09-28)" in left and "Left out of the comparison as holiday weeks: 2026-09-07 (Labor Day week); the window is not extended." in left
+    assert "fewer weeks exist" not in left  # the release is long enough: the default rule asked for four weeks and one was left out
+
+
+def test_the_default_definition_is_todays_and_the_selector_round_trips():
+    from pharmagentics.tools.definition import Definition
+    d = Definition()
+    assert d.holiday_weeks == "keep" and d.is_pre_selected and Definition.pre_selected() == d
+    assert d.to_json() == {"first_week": None, "last_week": None, "comparison": [], "territories": ["like_for_like"], "measure": ["trx"],
+                           "grain": ["national", "territory", "plan", "channel", "specialty"], "relative_to": ["other_territories"],
+                           "holiday_weeks": "keep"}
+    left = Definition(holiday_weeks="leave_out")
+    assert not left.is_pre_selected and Definition.model_validate(left.to_json()) == left
+    assert Definition.model_validate({"holiday_weeks": ["leave_out"]}) == left and Definition.model_validate({"holiday_weeks": None}) == d
+    for bad in ("drop", ["keep", "leave_out"], 1):
+        with pytest.raises(ValueError):
+            Definition.model_validate({"holiday_weeks": bad})

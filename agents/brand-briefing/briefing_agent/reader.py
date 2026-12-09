@@ -51,12 +51,14 @@ def propose(question: str, *, spec: str, first: str, latest: str, territories: l
                   territories: Annotated[str, "all_reportable or projected, only when the question asks; else empty"] = "",
                   grain: Annotated[list[str], "levels from national, territory, plan, channel, specialty, only when limited; else empty"] = [],
                   relative_to: Annotated[str, "national or none, only when the question asks; else empty"] = "",
-                  comparison: Annotated[str, "pre_launch only when the question compares with the weeks before Metacora launched; else empty"] = "") -> str:
+                  comparison: Annotated[str, "pre_launch only when the question compares with the weeks before Metacora launched; else empty"] = "",
+                  holiday_weeks: Annotated[str, "leave_out only when the question asks to leave holiday weeks out of the comparison weeks; else empty"] = "") -> str:
         """Record how the question should be read."""
         got.update(period_start=period_start, period_end=period_end, territory=territory,
                    comparison_weeks=comparison_weeks, promotion_review=promotion_review, comparison_kind=comparison_kind)
         got.update({k: v for k, v in (("measure", measure), ("territories", territories), ("grain", grain),
-                                      ("relative_to", relative_to), ("comparison", comparison)) if v})
+                                      ("relative_to", relative_to), ("comparison", comparison),
+                                      ("holiday_weeks", holiday_weeks)) if v})
         return "Recorded. Stop."
 
     system = instructions(first=first, latest=latest, territories=territories, brand_id=brand_id)

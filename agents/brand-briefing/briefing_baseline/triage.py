@@ -50,7 +50,9 @@ def _cut_card(reg, f: Front, cut: dict, rank: int) -> dict:
     name = splits.readable(plan)
     name = name[:1].upper() + name[1:]
     why = " and ".join(x for x, on in (("its change runs against the territory's", cut["against"]),
-                                       ("an access change on this plan falls in or just before the period", cut["access"])) if on)
+                                       ("an access change on this plan falls in or just before the period", cut["access"]),
+                                       ("another product's formulary move on this plan (competitive intelligence) lines up with its TRx", cut.get("competitor")))
+                       if on)
     moved = (f"{name} in {qy.name(t)}: {p.brand_id} {first['label']} averaged {first['after']} a week against {first['before']} before "
              f"({first['word']} {first['pct']}), while {qy.name(t)} was {figures['territory_word']} {figures['territory_pct']}.")
     return {
@@ -103,7 +105,9 @@ def _card(reg, f: Front, s: dict | None, rank: int, proposed: str) -> dict:
         moved = (f"{name} in {qy.name(t)}: {p.brand_id} TRx averaged {reg.claim('get_metric', x, 'int', plan=s['plan'])} a week "
                  f"against {reg.claim('get_metric', b, 'int', plan=s['plan'])} before "
                  f"({stages.word(change)} {reg.claim('get_metric', qy.pct_change(x, b), 'pct', plan=s['plan'])}).")
-        why = f"A payer access change on this plan, and its {p.brand_id} TRx moved past the plan-level threshold (code screen)."
+        why = (f"Another product's formulary move on this plan (competitive intelligence), and its {p.brand_id} TRx moved past the plan-level threshold (code screen)."
+               if s.get("competitor") else
+               f"A payer access change on this plan, and its {p.brand_id} TRx moved past the plan-level threshold (code screen).")
         grain = f"{name}, in {qy.name(t)}."
     else:
         moved = stages.territory_change(reg, p, t)

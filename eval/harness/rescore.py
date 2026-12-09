@@ -19,7 +19,7 @@ from .cases import Case, golden_fingerprint, load_cases
 from . import heldout as ho
 from .heldout import is_heldout
 from .paths import EXPERIMENT
-from .run import aggregate_parent, configure, extra_metrics, input_key, print_summary
+from .run import aggregate_parent, configure, extra_metrics, holiday_of, input_key, print_summary
 from .scorers import DETERMINISTIC, EVIDENCE, REPORT_ONLY, TRAJECTORY
 from .versions import code_version, data_fingerprint
 
@@ -56,11 +56,11 @@ def _case_for(cases: list[Case], inputs: dict) -> Case | None:
     """The case a stored request was asked for: same question, follow-up, section, comparison and brand; among several (a
     question two cases share) the one whose whole input matches, else the first."""
     brand = inputs.get("brand")
-    key = input_key(inputs.get("question"), inputs.get("follow_up"), inputs.get("section"), inputs.get("comparison"), brand)
+    key = input_key(inputs.get("question"), inputs.get("follow_up"), inputs.get("section"), inputs.get("comparison"), brand, holiday_of(inputs))
     hits = []
     for case in cases:
         ci = case.inputs()
-        if input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand")) == key:
+        if input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand"), holiday_of(ci)) == key:
             hits.append(case)
     if len(hits) > 1:
         exact = [c for c in hits if all(c.inputs().get(k) == v for k, v in inputs.items())]
@@ -114,7 +114,7 @@ def load_run(run_id: str, uri: str | None = None, experiment: str = EXPERIMENT, 
                 out = None
             if isinstance(out, dict):
                 ci = case.inputs()
-                rerun.answered[input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand"))] = out
+                rerun.answered[input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand"), holiday_of(ci))] = out
             else:
                 rerun.crashed += 1
         reruns.append(rerun)
@@ -162,7 +162,7 @@ def rescore(run_id: str, uri: str | None = None, experiment: str = EXPERIMENT, h
                 rows = []
                 for case in rerun.cases:
                     ci = case.inputs()
-                    out = rerun.answered.get(input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand")))
+                    out = rerun.answered.get(input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand"), holiday_of(ci)))
                     if out is not None:
                         rows.append({"inputs": ci, "outputs": out,
                                      "expectations": {k: v for k, v in case.expectations().items() if v is not None}})

@@ -105,6 +105,7 @@ class Definition(BaseModel):
     measure: list[Literal["trx", "nbrx"]] = ["trx"]
     grain: list[Literal["national", "territory", "plan", "channel", "specialty"]] = list(GRAINS)
     relative_to: list[Literal["other_territories", "national", "none"]] = ["other_territories"]
+    holiday_weeks: Literal["keep", "leave_out"] = "keep"  # brief-011 I10: one choice, not a list
 
     @model_validator(mode="before")
     @classmethod
