@@ -27,10 +27,18 @@ def configure(uri: str | None = None, experiment: str = EXPERIMENT, artifacts: P
     mlflow.set_experiment(experiment)
 
 
-def input_key(question, follow_up=None, section=None, comparison=None, brand=None) -> tuple:
-    """What identifies one asked input: the key a run files each answer under, and `rescore` matches stored requests by."""
+def input_key(question, follow_up=None, section=None, comparison=None, brand=None, holiday=None) -> tuple:
+    """What identifies one asked input: the key a run files each answer under, and `rescore` matches stored requests by.
+    A holiday-weeks choice other than the default is part of it (brief-011 I10), so answers under different choices never
+    match; every key without one is the key it always was."""
     key = question, follow_up, section, repr(sorted(comparison.items())) if comparison else None
-    return key + (brand,) if brand and brand != "BXA" else key  # a Cardiovela key is the key it always was
+    key = key + (brand,) if brand and brand != "BXA" else key  # a Cardiovela key is the key it always was
+    return key + (("holiday_weeks", holiday),) if holiday and holiday != "keep" else key
+
+
+def holiday_of(inputs: dict) -> str | None:
+    """The holiday-weeks choice a case's input carries in its definition (None: the default, keep)."""
+    return (inputs.get("definition") or {}).get("holiday_weeks")
 
 
 def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None = None,
@@ -93,7 +101,7 @@ def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None
             for kind, secs in timed.items():
                 if kind in latency and secs is not None:
                     latency[kind].append(float(secs))
-            answered[input_key(question, follow_up, section, comparison, brand)] = out
+            answered[input_key(question, follow_up, section, comparison, brand, (definition or {}).get("holiday_weeks"))] = out
             return out
         except Exception as exc:  # MLflow records the failure per row; count it so it is never read as a score
             errors.append(f"{question[:70]}: {type(exc).__name__}: {exc}")
@@ -197,6 +205,9 @@ def print_summary(run_id: str, label: str, lane: str, n_cases: int, per_rerun: l
 def _answer_of(case, answered: dict, input_key) -> dict | None:
     inputs = case.inputs()
     brand = [inputs["brand"]] if inputs.get("brand") else []  # only a Lipidara input carries a brand
+    holiday = holiday_of(inputs)
+    if holiday:  # only a case that sets the selector carries it, so a key without one is called as it always was
+        brand = [inputs.get("brand"), holiday]
     return answered.get(input_key(inputs["question"], inputs["follow_up"], inputs["section"], inputs.get("comparison"), *brand))
 
 

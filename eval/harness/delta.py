@@ -16,7 +16,7 @@ import mlflow
 
 from .paths import EXPERIMENT
 from .rescore import StoredRun, load_run
-from .run import configure, input_key, pooled_metrics
+from .run import configure, holiday_of, input_key, pooled_metrics
 from . import scorers as sc
 
 # The model-movable checks, in the order the report prints them. Each value is one per-case number (0 to 1, a count or a flag).
@@ -55,7 +55,7 @@ def per_case(stored: StoredRun) -> dict[str, dict]:
     for rerun in stored.reruns:
         for case in rerun.cases:
             ci = case.inputs()
-            out = rerun.answered.get(input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand")))
+            out = rerun.answered.get(input_key(ci["question"], ci["follow_up"], ci["section"], ci.get("comparison"), ci.get("brand"), holiday_of(ci)))
             if out is None:
                 continue
             slot = found.setdefault(case.id, {"case": case, "runs": [], "code_only": None, "answers": {}})
