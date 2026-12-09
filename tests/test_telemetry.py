@@ -10,7 +10,8 @@ from pharmagentics.api import feedback, jobs, rbac, store, telemetry
 from pharmagentics.api.app import app
 
 SNAPSHOT_FIELDS = {"run_id", "started", "minutes", "system", "model", "lane", "control", "cases", "reruns", "judge",
-                   "code_version", "data_version", "metrics", "judge_metrics"}
+                   "code_version", "data_version", "metrics", "judge_metrics", "rescored_from", "baseline", "split",
+                   "scoring_version"}
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +41,12 @@ def test_for_lanes_keeps_own_lane_and_cross_lane_runs():
     snap = {"latest": [{"lane": "briefing"}, {"lane": "forecast"}, {"lane": "all"}], "runs": [{"lane": "forecast"}]}
     out = telemetry.for_lanes(snap, {"briefing"})
     assert [r["lane"] for r in out["latest"]] == ["briefing", "all"] and out["runs"] == []
+
+
+def test_for_lanes_filters_the_held_out_runs_too():
+    snap = {"latest": [], "runs": [], "holdout": [{"lane": "briefing", "split": "holdout"}, {"lane": "forecast", "split": "holdout"}]}
+    assert [r["lane"] for r in telemetry.for_lanes(snap, {"briefing"})["holdout"]] == ["briefing"]
+    assert "holdout" not in telemetry.for_lanes({"latest": [], "runs": []}, {"briefing"})
 
 
 def test_bundled_snapshot_holds_scores_only():

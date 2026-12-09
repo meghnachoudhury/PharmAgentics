@@ -95,8 +95,13 @@ def map_question(question: str, tails: dict, heads: dict) -> str | None:
     return None
 
 
-def _read_store(path: Path) -> list[dict]:
-    """One dict per parent run in a store, with its traces as (question, {scorer: value})."""
+LEVELS_METRIC = "key_fact_recall_visible_pooled"  # logged only by runs scored with the key-fact levels (core-011 FR-022)
+
+
+def _read_store(path: Path, exclude_rescored: bool = False) -> list[dict]:
+    """One dict per parent run in a store, with its traces as (question, {scorer: value}). `exclude_rescored` leaves out
+    a re-scored copy (tag `rescored_from`): it is the same system row as the run it copies, later in time, but it never
+    ran the system, so it is neither a "latest" nor a "previous" run."""
     with closing(_connect(path)) as c:
         def rows(sql, args=()):
             return c.execute(sql, args).fetchall()
@@ -111,10 +116,13 @@ def _read_store(path: Path) -> list[dict]:
             params[rid][key] = value
         child_parent = dict(rows("select run_uuid, value from tags where key = 'mlflow.parentRunId'"))
         heldout = {rid for (rid,) in rows("select run_uuid from tags where key = 'split' and value = 'holdout'")}  # not a dev run
+        rescored = {rid for (rid,) in rows("select run_uuid from tags where key = 'rescored_from'")} if exclude_rescored else set()
         errors = defaultdict(float)  # run errors (crashed cases): such a run is not a fair "last run" to compare with
+        levels = set()  # runs scored with the key-fact levels; the rest used the earlier rule and are not comparable
         if rows("select 1 from sqlite_master where type = 'table' and name = 'metrics'"):
             for rid, value in rows("select run_uuid, value from metrics where key = 'run_errors/mean'"):
                 errors[rid] = max(errors[rid], value or 0.0)
+            levels = {rid for (rid,) in rows("select distinct run_uuid from metrics where key = ?", (LEVELS_METRIC,))}
         scores, notes = defaultdict(dict), defaultdict(dict)
         has_rationale = any(r[1] == "rationale" for r in rows("pragma table_info(assessments)"))
         for trace_id, name, value, why in rows(f"select trace_id, name, value, {'rationale' if has_rationale else 'null'} "
@@ -129,12 +137,13 @@ def _read_store(path: Path) -> list[dict]:
 
     parents = {}
     for rid, (name, start) in runs.items():
-        if rid in child_parent or rid in heldout:
+        if rid in child_parent or rid in heldout or rid in rescored:
             continue
         p = params[rid]
         parents[rid] = {"store": str(path), "run_id": rid, "system": p.get("system") or name, "start": start or 0,
                         "golden_version": p.get("golden_version"), "code_version": p.get("code_version"),
-                        "data_version": p.get("data_version"), "run_errors": errors.get(rid, 0.0), "traces": []}
+                        "data_version": p.get("data_version"), "run_errors": errors.get(rid, 0.0), "traces": [],
+                        "levels": rid in levels}
     for child_id, preview, trace_id in traces:
         parent = child_parent.get(child_id)
         if parent in parents:
@@ -236,14 +245,15 @@ def below_target(latest: dict, stories: dict, needs: dict) -> list[dict]:
 
 
 def build(stores, pairs, system: str | None = None, last: int = 5, stories: dict | None = None,
-          needs: dict | None = None) -> dict:
+          needs: dict | None = None, exclude_rescored: bool = False) -> dict:
     """The insights as a dict (insights.json). `pairs` are golden (case_id, question) pairs; `stories` maps case_id to
-    story ID; `needs` maps case_id to {"facts": {id: capability}, "findings": {id: capability}} (core-011 FR-018)."""
+    story ID; `needs` maps case_id to {"facts": {id: capability}, "findings": {id: capability}} (core-011 FR-018).
+    `exclude_rescored` drops re-scored copies of older runs, so the latest run of a system is one that ran it."""
     tails, heads = case_index(pairs)
     stories = stories or {}
     parents, seen = [], set()
     for path in stores:  # stores copied between worktrees share runs: count each run once
-        for p in _read_store(Path(path)):
+        for p in _read_store(Path(path), exclude_rescored):
             if p["run_id"] not in seen:
                 seen.add(p["run_id"])
                 parents.append(p)
@@ -291,7 +301,7 @@ def build(stores, pairs, system: str | None = None, last: int = 5, stories: dict
         # The run to compare with is the latest earlier one on the same golden version that ran without errors: a
         # crashed case scores trivially (no numbers match no golden numbers), so a crashed run is no baseline.
         prev = next((r for r in reversed(rs[:-1]) if r["golden_version"] == rs[-1]["golden_version"]
-                     and not r.get("run_errors")), None) if len(rs) >= 2 else None
+                     and r.get("levels") == rs[-1].get("levels") and not r.get("run_errors")), None) if len(rs) >= 2 else None
         if prev is not None and not rs[-1].get("run_errors"):  # a crashed latest run is no fair test either
             last_run = rs[-1]
             for c in set(prev["cases"]) & set(last_run["cases"]):
