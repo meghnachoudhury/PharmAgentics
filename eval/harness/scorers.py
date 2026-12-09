@@ -455,6 +455,8 @@ def leader_words(sections: list[dict]) -> int:
 # Southeast continuing card on P1-Q6 (C). Michael, 2026-11-23: the word budget is no longer a target (report only).
 # Re-measured 2026-11-27 (v2): brief-011 states the competitor and screening windows and shortens the default Source
 # (P1-Q3 -6); a territory-scoped brief opens §1 with its territory (UAT review 3.7: P3-Q5 +19, P4-Q1 +20).
+# Re-measured 2026-12-08 (golden audit R4): P1-Q6 now compares against the pre-lapse July weeks, so its brief carries the
+# Southeast story against that window (+165 analyst, +28 leader).
 # Re-measured 2026-11-27 (v2 promotion verdict): the Drivers line gains "Promotion: controls first, then comparable
 # territories." (every anchor +6 leader view, and +6 analyst view where the cards are shrunk); P3-Q5's unshrunk territory
 # cards state the promotion line with new patients, TRx and the comparison with other territories (analyst +34 more).
@@ -462,7 +464,7 @@ def leader_words(sections: list[dict]) -> int:
 # comparison weeks" for "still growing": P1-Q2, P1-Q6 and P3-Q5 +4 in both views); P3-Q5's Southeast promotion line
 # names the lapse its period falls in (analyst +8 more).
 MEASURED_ANCHORS: dict[str, tuple[int, int]] = {
-    "P1-Q2": (637, 599), "P1-Q3": (409, 376), "P1-Q6": (622, 588), "P3-Q5": (788, 617), "P4-Q1": (868, 834)}
+    "P1-Q2": (637, 599), "P1-Q3": (409, 376), "P1-Q6": (787, 616), "P3-Q5": (788, 617), "P4-Q1": (868, 834)}
 WORD_BUDGET: dict[str, int] = {"analyst": 836, "leader": 705}  # print-verified longest anchor (P4-Q1 in brief-008 I2)
 
 
