@@ -30,7 +30,8 @@ ORD = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 def server() -> StdioServerParameters:
     """The MCP server on stdio with build 3's no-repeat ledger on."""
     env = {**{k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "PATH")},
-           "PYTHONPATH": str(REPO_ROOT / "src"), "PHARMAGENTICS_MCP_NO_REPEAT": "1"}
+           "PYTHONPATH": str(REPO_ROOT / "src"), "PHARMAGENTICS_MCP_NO_REPEAT": "1",
+           **{k: v for k, v in os.environ.items() if k == "PHARMAGENTICS_DATABASE"}}  # a variant release reaches the tools too
     return StdioServerParameters(command=sys.executable, args=["-m", "pharmagentics.mcp_server"], env=env, cwd=str(REPO_ROOT))
 
 

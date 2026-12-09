@@ -1,4 +1,4 @@
-"""python -m eval {import-stories, check, run, rescore, delta, gate, heldout-status, candidates, insights, export-telemetry, import-uat, ui}"""
+"""python -m eval {import-stories, check, run, rescore, delta, gate, planted, heldout-status, candidates, insights, export-telemetry, import-uat, ui}"""
 from __future__ import annotations
 
 import argparse
@@ -56,6 +56,14 @@ def main(argv=None) -> int:
     dl.add_argument("--no-log", action="store_true", help="print only; do not log the delta on the agent run")
     dl.add_argument("--heldout", action="store_true", help="both runs are held-out runs (logs an opening); never mixed with a dev run")
 
+    pl = sub.add_parser("planted", help="ask a Briefing engine the planted events' questions on each event's variant database (core-012)")
+    pl.add_argument("--system", required=True, choices=["briefing_scripted", "briefing_agent", "briefing_lowcode"])
+    pl.add_argument("--brand", default="all", choices=["all", "BXA", "BXC"], help="one brand's events (default all)")
+    pl.add_argument("--kinds", help="comma-separated kinds: promotion,supply,access,competitor,data,null,trap (default all)")
+    pl.add_argument("--limit", type=int, help="the first N events by id (a partial run is its own row, never the full one)")
+    pl.add_argument("--model", help="model for the agent system, e.g. anthropic:claude-haiku-5-5")
+    pl.add_argument("--control", action="store_true", help="ask the same questions on the untouched release (nothing planted): the base rate of coincidental credits")
+
     sub.add_parser("heldout-status", help="print the held-out openings log and, per opening, whether code changed since (core-006 FR-008)")
 
     cand = sub.add_parser("candidates", help="draft golden-set candidates from UAT votes on answers (core-008)")
@@ -79,6 +87,8 @@ def main(argv=None) -> int:
     exp.add_argument("--store", action="append", type=Path, help="MLflow sqlite store to read (repeatable; default eval/mlflow/mlflow.db)")
     exp.add_argument("--include-heldout", action="store_true",
                      help="also export held-out runs (run-level scores only). By default a held-out run is left out of the hosted app")
+    exp.add_argument("--add-planted", action="store_true",
+                     help="only set the planted-events block (counts by kind, core-012) of the existing snapshot, from the given stores; every other score is left as it is")
     uat = sub.add_parser("import-uat", help="log the hosted app's live use to MLflow (experiment pharmagentics-uat)")
     uat.add_argument("--state-dir", type=Path, help="downloaded state folder (default: local/uat-export)")
 
@@ -104,6 +114,12 @@ def main(argv=None) -> int:
     if args.cmd == "check" and args.heldout:
         from .harness import heldout
         return heldout.check()
+
+    if args.cmd == "planted":
+        from .harness import planted
+        kinds = [k.strip() for k in args.kinds.split(",")] if args.kinds else None
+        planted.run(args.system, brand=args.brand, kinds=kinds, limit=args.limit, model=args.model, control=args.control)
+        return 0
 
     if args.cmd == "heldout-status":
         from .harness import heldout
@@ -198,6 +214,10 @@ def main(argv=None) -> int:
 
     if args.cmd == "export-telemetry":
         from .harness import telemetry_export
+        if args.add_planted:
+            runs = telemetry_export.add_planted(stores=args.store)
+            print(f"wrote the planted block of {telemetry_export.OUT} ({len(runs)} run(s): {', '.join(r['system'] for r in runs) or 'none'})")
+            return 0
         snap = telemetry_export.export(stores=args.store, include_heldout=args.include_heldout)
         print(f"wrote {telemetry_export.OUT} ({len(snap['runs'])} runs, {len(snap['latest'])} system/lane pairs"
               + ("" if args.include_heldout else "; held-out runs left out") + ")")

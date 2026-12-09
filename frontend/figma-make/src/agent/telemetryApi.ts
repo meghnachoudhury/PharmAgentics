@@ -26,8 +26,16 @@ export type CaseTable = {
   kinds?: Record<string, "code" | "agent" | "safety" | "ops">  // scorer -> kind; absent in older snapshots
   units?: Record<string, "share" | "count" | "flag">  // scorer -> how to read it; absent: percent
 }
+// A planted-events run (core-012): one known cause planted in a copy of the data per event; counts by planted kind only.
+// `expected` are the events the engine should name (medium and large; every feed fault), `small` sit inside the normal range.
+export type PlantedKind = { kind: string; events: number; expected: number; right: number; wrong: number; small: number; small_credited: number; credited: number }
+export type PlantedRun = {
+  run_id: string; started: string; system: string; model: string | null; lane: string; control: boolean
+  events: number; right: number; expected: number; credited: number; kinds: PlantedKind[]
+}
 export type Telemetry = {
   exported: string | null; note: string; targets?: Record<string, number>; latest: TelemetryRun[]; runs: TelemetryRun[]
+  planted?: PlantedRun[]  // present only when the export carries the planted-events runs
   holdout?: TelemetryRun[]  // the newest held-out run of each system; present only when the export was made with them
   cases?: { generated: string | null; targets?: Record<string, number>; systems: CaseTable[] }
 }

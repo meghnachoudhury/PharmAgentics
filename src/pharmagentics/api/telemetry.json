@@ -9882,5 +9882,259 @@
     ]
    }
   ]
- }
+ },
+ "planted": [
+  {
+   "run_id": "d3613966",
+   "started": "2026-12-09T09:53+00:00",
+   "system": "briefing_agent@planted",
+   "model": "anthropic:claude-haiku-5-5",
+   "lane": "briefing",
+   "control": false,
+   "events": 60,
+   "kinds": [
+    {
+     "kind": "promotion",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "supply",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "access",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 2,
+     "credited": 8
+    },
+    {
+     "kind": "competitor",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 1,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 1
+    },
+    {
+     "kind": "data",
+     "events": 8,
+     "expected": 8,
+     "right": 8,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "null",
+     "events": 8,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "trap",
+     "events": 12,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    }
+   ],
+   "right": 18,
+   "expected": 24,
+   "credited": 21
+  },
+  {
+   "run_id": "27b1a956",
+   "started": "2026-12-09T08:28+00:00",
+   "system": "briefing_scripted@planted",
+   "model": null,
+   "lane": "briefing",
+   "control": false,
+   "events": 60,
+   "kinds": [
+    {
+     "kind": "promotion",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "supply",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "access",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 2,
+     "credited": 8
+    },
+    {
+     "kind": "competitor",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 1,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 1
+    },
+    {
+     "kind": "data",
+     "events": 8,
+     "expected": 8,
+     "right": 8,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "null",
+     "events": 8,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "trap",
+     "events": 12,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    }
+   ],
+   "right": 18,
+   "expected": 24,
+   "credited": 21
+  },
+  {
+   "run_id": "7f4c73e1",
+   "started": "2026-12-09T08:26+00:00",
+   "system": "briefing_scripted@planted-control",
+   "model": null,
+   "lane": "briefing",
+   "control": true,
+   "events": 60,
+   "kinds": [
+    {
+     "kind": "promotion",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "supply",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "access",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "competitor",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "data",
+     "events": 8,
+     "expected": 8,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "null",
+     "events": 8,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "trap",
+     "events": 12,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    }
+   ],
+   "right": 0,
+   "expected": 24,
+   "credited": 0
+  }
+ ]
 }

@@ -175,6 +175,8 @@ def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None
                 seen.add(r.info.run_id)
                 if r.data.tags.get("split") == "holdout" and not include_heldout:
                     continue
+                if r.data.tags.get("split") == "planted":  # a planted-events run is never a golden-set score (core-012 FR-009)
+                    continue
                 runs.append(r)
     runs.sort(key=lambda r: r.info.start_time, reverse=True)
     parents = [_run(r) for r in runs if "mlflow.parentRunId" not in r.data.tags][:MAX_RUNS]
@@ -198,8 +200,81 @@ def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None
                          exclude_rescored=True)
     if insights is not None:
         snap["cases"] = cases_block(insights, _labels())
+    try:  # the planted block is added by `add_planted` from its own experiment; a fresh export of the scores keeps it
+        if "planted" in (old := json.loads(out.read_text(encoding="utf-8"))):
+            snap["planted"] = old["planted"]
+    except (OSError, ValueError):
+        pass
     out.write_text(json.dumps(snap, indent=1) + "\n", encoding="utf-8")
     return snap
+
+
+PLANTED_EXPERIMENT = "pharmagentics-planted"  # the name eval/harness/planted.py logs to; kept here so the export needs no store access
+DRIVER_KINDS = ("promotion", "supply", "access", "competitor")
+KIND_ORDER = (*DRIVER_KINDS, "data", "null", "trap")
+
+
+def _planted_kinds(text: str) -> list[dict]:
+    """Counts by planted kind from a run's `planted_results.csv`: no event id, territory, size or effect leaves the store.
+    `expected` are the events the engine should name (medium and large for a driver kind, every feed fault, none for a
+    null or a trap); `right` of those were named; `wrong` events credited a driver that was not planted; `small` sit
+    inside the normal range, where no credit is the correct answer, and `small_credited` of them were credited anyway."""
+    lines = [ln.split(",") for ln in text.strip().splitlines()]
+    head, rows = lines[0], lines[1:]
+    col = {name: i for i, name in enumerate(head)}
+    out = []
+    for kind in KIND_ORDER:
+        mine = [r for r in rows if r[col["kind"]] == kind]
+        if not mine:
+            continue
+        small = [r for r in mine if r[col["level"]] == "small" and kind in DRIVER_KINDS]
+        expected = [r for r in mine if r not in small] if kind in DRIVER_KINDS or kind == "data" else []
+        good = "flagged" if kind == "data" else "right"
+        out.append({"kind": kind, "events": len(mine), "expected": len(expected),
+                    "right": sum(r[col["outcome"]] == good for r in expected),
+                    "wrong": sum(bool(r[col["wrong"]]) for r in mine),
+                    "small": len(small), "small_credited": sum(bool(r[col["credited"]]) for r in small),
+                    "credited": sum(bool(r[col["credited"]]) for r in mine)})
+    return out
+
+
+def planted_block(stores: list[Path], experiment: str = PLANTED_EXPERIMENT) -> list[dict]:
+    """The newest full planted-events run of each system (core-012), as counts by kind. A partial run and a run with a
+    run error are left out: neither is a result. The control run (the same questions on the untouched release) keeps its
+    own row. Nothing here names an event."""
+    found: dict[str, dict] = {}
+    for store in stores:
+        uri = f"sqlite:///{Path(store).resolve().as_posix()}"
+        client = MlflowClient(tracking_uri=uri)
+        exp = client.get_experiment_by_name(experiment)
+        if exp is None:
+            continue
+        for r in client.search_runs([exp.experiment_id], "attributes.status = 'FINISHED'", order_by=["attributes.start_time DESC"], max_results=200):
+            t, m, p = r.data.tags, r.data.metrics, r.data.params
+            system = t.get("system", "?")
+            if t.get("partial") == "true" or m.get("run_errors/mean", 0) or system in found:
+                continue
+            mlflow.set_tracking_uri(uri)
+            text = Path(mlflow.artifacts.download_artifacts(run_id=r.info.run_id, artifact_path="planted_results.csv")).read_text(encoding="utf-8")
+            kinds = _planted_kinds(text)
+            drivers = [k for k in kinds if k["kind"] in DRIVER_KINDS]
+            found[system] = {
+                "run_id": r.info.run_id[:8], "started": datetime.fromtimestamp(r.info.start_time / 1000, timezone.utc).isoformat(timespec="minutes"),
+                "system": system, "model": p.get("system", system).partition(":")[2] or None, "lane": "briefing",
+                "control": t.get("control") == "true", "events": sum(k["events"] for k in kinds), "kinds": kinds,
+                "right": sum(k["right"] for k in drivers), "expected": sum(k["expected"] for k in drivers),
+                "credited": sum(k["credited"] for k in kinds),
+            }
+    return sorted(found.values(), key=lambda r: (r["control"], r["system"]))
+
+
+def add_planted(out: Path = OUT, stores: list[Path] | None = None, experiment: str = PLANTED_EXPERIMENT) -> list[dict]:
+    """Set the `planted` block of an existing snapshot and leave every other key as it is: planted runs live in their own
+    experiment, often in another checkout's store, so they are added without rebuilding the golden-set scores."""
+    snap = json.loads(out.read_text(encoding="utf-8"))
+    snap["planted"] = planted_block(stores or [DEFAULT_STORE], experiment)
+    out.write_text(json.dumps(snap, indent=1) + "\n", encoding="utf-8")
+    return snap["planted"]
 
 
 if __name__ == "__main__":

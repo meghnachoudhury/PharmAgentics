@@ -181,7 +181,7 @@ def _text(result) -> str:
 
 def _server() -> StdioServerParameters:
     """The MCP server as a subprocess on stdio: one process, one run, one Registry."""
-    env = {"PYTHONPATH": str(REPO_ROOT / "src")}
+    env = {"PYTHONPATH": str(REPO_ROOT / "src"), **{k: v for k, v in os.environ.items() if k == "PHARMAGENTICS_DATABASE"}}
     return StdioServerParameters(command=sys.executable, args=["-m", "pharmagentics.mcp_server"], env=env, cwd=str(REPO_ROOT))
 
 

@@ -80,6 +80,9 @@ def load_run(run_id: str, uri: str | None = None, experiment: str = EXPERIMENT, 
     if run.data.tags.get("mlflow.parentRunId"):
         run = client.get_run(run.data.tags["mlflow.parentRunId"])
     lane = run.data.params.get("lane", "all")
+    if run.data.tags.get("split") == "planted":
+        raise SystemExit(f"{run.info.run_id[:12]} is a planted-events run: its answers belong to the planted events, not to the golden "
+                         "set, so it cannot be re-scored here (core-012 FR-009).")
     if is_heldout(run.data.tags) != heldout:
         raise SystemExit(f"{run.info.run_id[:12]} is a {'held-out' if is_heldout(run.data.tags) else 'dev'} run; "
                          + ("pass --heldout to read it (the opening is logged)." if is_heldout(run.data.tags)
