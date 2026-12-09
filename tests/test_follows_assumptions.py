@@ -134,3 +134,105 @@ def test_the_mentor_southeast_week():
     assert "Metacora's local share: 2026-07-06 to 2026-09-28." in text  # the competitor check's weeks, stated
     # Review C-13: Metacora's direction reads the stated comparison weeks, like the chart, not a window eight weeks back.
     assert "still growing" not in text and "week 31 since launch, share flat on the comparison weeks." in text
+
+
+# brief-011 I7 and I8: the brief's behaviours are stated in its printed Assumptions, and the cards follow what is printed -----
+
+def _brief(case) -> dict:
+    return _briefs.setdefault(case.id, _predict(case))
+
+
+_briefs: dict[str, dict] = {}
+
+
+def _predict(case) -> dict:
+    from eval.harness.systems import BriefingScripted, briefing_question, definition_option
+    scripted = BriefingScripted([])
+    inputs = case.inputs()
+    sent = briefing_question(inputs["question"], inputs.get("intent") or "brief")
+    options = {"comparison": inputs["comparison"]} if inputs.get("comparison") else {}
+    return scripted.predict(sent, **options, **definition_option(scripted.predict, inputs.get("definition")), brand_id=case.brand)
+
+
+def printed(envelope: dict) -> dict[str, str]:
+    """The Assumptions block as printed: item label -> its text. The block is at most five items (brief-008 FR-004)."""
+    text = envelope["answer"]
+    items = []
+    for line in text[text.index("Assumptions:"):].splitlines()[1:]:
+        if not line.startswith("- "):
+            break  # the block ends where the Method paragraph starts
+        items.append(line[2:])
+    assert len(items) <= 5, items
+    return {item.split(":", 1)[0]: item for item in items}
+
+
+def _period(case):
+    from pharmagentics.tools import Registry, stages
+    inputs = case.inputs()
+    reg = Registry()
+    try:
+        from eval.harness.systems import briefing_question
+        sent = briefing_question(inputs["question"], inputs.get("intent") or "brief")
+        return stages.resolve(reg, sent, case.brand, definition=inputs.get("definition"))
+    finally:
+        reg.close()
+
+
+def _plan_cards(envelope: dict):
+    for section in envelope.get("sections") or []:
+        card = section.get("card")
+        if isinstance(card, dict) and str(card.get("cut") or "").startswith("plan:"):
+            yield section, card
+
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: f"{c.brand}-{c.story}")
+def test_a_competitors_formulary_move_is_stated_labelled_and_credited_only_beyond_the_range(case):
+    """I7: a plan card opened by another product's formulary move is labelled competitive intelligence, the Assumptions'
+    Drivers line states that move (product, plan, territory, month), and the card credits `competitor` only when the
+    plan's own change is outside its normal range (`stages.plan_within_normal_range`, the rule I6 applies to a territory)."""
+    from pharmagentics.tools import Registry, stages
+    out = _brief(case)
+    cards = [(s, c) for s, c in _plan_cards(out) if "Competitive intelligence:" in s["text"] or "competitor" in c.get("drivers_supported", [])]
+    if not cards:  # a stated move may open no card: the plan's TRx did not move the way it predicts
+        return
+    drivers = printed(out)["Drivers"]
+    assert "Competitive intelligence:" in drivers, f"{case.story}: a competitor-opened plan card, and the Assumptions do not state the move"
+    p, reg = _period(case), Registry()
+    try:
+        for section, card in cards:
+            line = next((l for l in section["text"].splitlines() if l.startswith("Competitive intelligence:")), None)
+            assert line, f"{case.story}: {section['title']} credits competitor without a competitive intelligence line"
+            month = DAY.search(line).group(1)
+            assert month in drivers, f"{case.story}: the card's change effective {month} is not in the Assumptions"
+            terr, plan = card["territory"], card["cut"][5:]
+            inside = stages.plan_within_normal_range(reg, case.brand, p.weeks, p.baseline, terr, plan)
+            assert ("competitor" in card["drivers_supported"]) == (not inside), \
+                f"{case.story}: {section['title']} credits competitor={'competitor' in card['drivers_supported']} with the plan inside its range={inside}"
+            assert inside == ("not credited as a driver" in line)
+    finally:
+        reg.close()
+
+
+NATIONAL_DATA = re.compile(r"National data check: (ruled out|not ruled out, (.+?) (?:did|did not) pass)")
+HEADLINE = re.compile(r"Like for like on (\d+) of (\d+) territories")
+
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: f"{c.brand}-{c.story}")
+def test_national_data_is_ruled_out_only_when_every_territory_passed(case):
+    """I8: the national card lists `data` as ruled out only when the printed like-for-like line says every territory's feed
+    passed the gate in every week compared, and the line agrees with the headline's count of territories."""
+    out = _brief(case)
+    line = printed(out)["Like for like"]
+    said = NATIONAL_DATA.search(line)
+    national = [c["drivers_ruled_out"] for s in out.get("sections") or [] if isinstance(c := s.get("card"), dict) and c.get("territory") == "NATIONAL"]
+    listed = any("data" in ruled for ruled in national)
+    if not said:
+        assert not listed, f"{case.story}: data ruled out on a national card, and the Assumptions do not say so"
+        return
+    assert listed == (said.group(1) == "ruled out"), f"{case.story}: the national card and the printed line disagree: {national} / {said.group(0)}"
+    headline = HEADLINE.search(out["answer"])
+    if headline:
+        passed, total = map(int, headline.groups())
+        assert (passed == total) == (said.group(1) == "ruled out"), f"{case.story}: {headline.group(0)} against {said.group(0)}"
+        if said.group(2):
+            assert len(re.split(r", | and ", said.group(2))) == total - passed, f"{case.story}: {said.group(0)} against {headline.group(0)}"
