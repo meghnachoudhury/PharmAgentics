@@ -521,6 +521,7 @@ def assumptions(p, proj: Projection | None, restated: bool = False, *, reg: Regi
                  + (" Calendar weeks are left out of the stories." if p.calendar_note else " Holiday weeks are left out.")
                  + (" A restatement is reported when the restated week is inside the period or the restatement was published inside it."
                     if restated else "")
+                 + national_data_sentence(p)
                  + (" Source: the feed gate and the vendor's restatement record." if restated else " Source: the feed gate.")
                  + (f" {changed}" if (changed := definition.assumption_sentence(p.definition)) else ""))
     marked = [r.territory for r in proj.rows if r.basis != "observed"] if proj else []
@@ -535,8 +536,40 @@ def assumptions(p, proj: Projection | None, restated: bool = False, *, reg: Regi
     lines.append("- Drivers: the checks evaluate the same week and delays of one and two weeks. "
                  "A supported timing requires activity to move with reportable TRx. Monthly access data cannot identify a weekly lag. "
                  "Promotion: controls first, then comparable territories."
-                 + (f" {rival}" if rival else ""))
+                 + (f" {rival}" if rival else "")
+                 + (competitor_access_sentence(reg, p) if reg is not None else ""))
     return lines
+
+
+def national_data_sentence(p) -> str:
+    """brief-011 I9: the national card's data verdict, from the same like-for-like set the line states. Empty without the national grain."""
+    if not p.has("national") or not p.terrs:
+        return ""
+    if stages.national_data_ruled_out(p):
+        return " National data check: ruled out, every territory passed the gate in every week compared."
+    held = [q.name(t) for t in p.terrs if not (t in p.ok and all(t in ok for ok in p.ok_extra))]
+    return f" National data check: not ruled out, {', '.join(held)} did not pass the gate in every week compared."
+
+
+MOST_CI_EVENTS = 2  # competitor moves the Assumptions name; a brief with more says so in words
+
+
+def competitor_access_sentence(reg: Registry, p) -> str:
+    """brief-011 I7: another product's formulary move on a plan in or just before the period is permitted context,
+    labelled competitive intelligence; it opens that plan's cut, and the plan is credited a driver only when its own change
+    is beyond its normal range. Names each move. Empty when no plan carries one (or the brief leaves plans out)."""
+    if not (p.has("plan") and p.weeks and p.baseline) or p.calendar:
+        return ""
+    shifted = [q.shift(w, -lag) for lag in (0, 1, 2) for w in p.weeks]
+    events = sorted({(e["territory"], e["plan"], e["product"], e["month"], e["restricted"])
+                     for e in checks.competitor_access_events(reg, None, shifted, brand_id=p.brand_id) if e["territory"] in p.ok})
+    if not events:
+        return ""
+    named = [f"{PRODUCTS.get(prod, prod)}'s formulary position on the {splits.readable(plan)} in {q.name(terr)} "
+             f"{'tightened' if tight else 'eased'} effective {month}" for terr, plan, prod, month, tight in events[:MOST_CI_EVENTS]]
+    more = " and other plans" if len(events) > MOST_CI_EVENTS else ""
+    return (f" Competitive intelligence: {'; '.join(named)}{more}. Another product's formulary move is context, not this brand's own access; "
+            "it opens the plan's cut when the plan's TRx moved the way the move predicts, and the plan is credited a driver only when its own change is beyond its normal range.")
 
 
 def scope_line(p, proj: Projection | None = None) -> str:
@@ -887,6 +920,8 @@ def competitor_card(p, facts: dict) -> dict:
     check = facts.get("check") if facts.get("bxe") else None
     supported, ruled_out = driver_calls([check] if check else [])
     ruled_out += [x for x in facts.get("ruled_out") or [] if x not in ruled_out]  # access, promotion, supply: no story territory has it
+    if facts.get("data_ruled_out") and "data" not in ruled_out:  # brief-011 I9: every territory's feed passed in every week compared
+        ruled_out.append("data")
     checked = (["competitor"] if check else []) + [r for r in ruled_out if r != "competitor"]
     if holiday:
         supported, checked = ["holiday", *supported], ["holiday", *checked]

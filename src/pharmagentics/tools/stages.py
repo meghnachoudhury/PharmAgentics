@@ -839,7 +839,15 @@ def national_reading(reg: Registry, p: Period, story_checks, comp: dict | None =
         reading["trx_pct"] = kpi["pct"]
     reading["holiday"] = holiday_effect(reg, p)
     reading["ruled_out"] = [] if p.calendar else national_ruled_out(story_checks)  # a calendar week opens no story, so no driver was tested
+    reading["data_ruled_out"] = national_data_ruled_out(p)
     return reading
+
+
+def national_data_ruled_out(p: Period) -> bool:
+    """brief-011 I9: `data` is ruled out on a national card only when every territory's feed passed the gate in every week
+    compared (the period, the comparison weeks and each extra comparison): the like-for-like set is every territory. One
+    withheld territory leaves it not ruled out, and the brief prints which."""
+    return bool(p.terrs) and all(t in p.ok and all(t in ok for ok in p.ok_extra) for t in p.terrs)
 
 
 def competitor_status(reg: Registry, p: Period, lead: str = "Competitor Metacora", facts: dict | None = None) -> str | None:
