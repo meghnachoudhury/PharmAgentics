@@ -1,7 +1,7 @@
 ---
 branch: hc-planted
 lane: briefing
-next: Michael reads the scripted result below, then runs the Haiku agent once (command at the end) and decides on the competitor definition
+next: Michael reads the scripted result below, tops up the Anthropic credit and reruns the Haiku agent (command at the end), and decides on the competitor definition
 ---
 
 # Planted events (core-012): does the engine name the cause when the cause is known?
@@ -16,7 +16,7 @@ The golden cases and the engines follow the same written rules (the brief-011 as
 
 - **Injector, sealed seed, 60 variant releases, answer key and the injector's own tests (185)**: in the store, `pa-eval-store/planted/`, outside the repository. Each event is one variant (a CSV release plus a DuckDB built with the repository's own loader and views) and one JSON record. Rebuilds are byte-identical.
 - **Events**: 30 per brand (BXA, BXC), per brand: promotion 4, supply 4, access 4, competitor 4, data 4, null 4, trap 6. Each driver kind comes small, medium (two) and large. Size is in multiples of the territory's own normal range (small 0.35 to 0.65, medium 1.25 to 1.6, large 2.2 to 3.0, cap 70 percent). The realised effect is set exactly on the variant and measured through the governed views. All seven kinds were plantable. Traps are a promotion cut with no TRx effect and a holiday week.
-- **Variant switch**: `PHARMAGENTICS_DATABASE` is read by `Registry` (`src/pharmagentics/tools/registry.py`) and forwarded to the MCP subprocess by both agent server builders. `tests/test_database_switch.py` (6 tests) shows the scripted engine, a `RunSession`'s tool functions and a real stdio MCP server (`open_run` reports the variant's data version) all read the variant. Unset, nothing changes. The agent's tools therefore reach the variant; a Haiku run has not been done to see it end to end.
+- **Variant switch**: `PHARMAGENTICS_DATABASE` is read by `Registry` (`src/pharmagentics/tools/registry.py`) and forwarded to the MCP subprocess by both agent server builders. `tests/test_database_switch.py` (6 tests) shows the scripted engine, a `RunSession`'s tool functions and a real stdio MCP server (`open_run` reports the variant's data version) all read the variant. Unset, nothing changes. The agent's tools therefore reach the variant; the 7 events the Haiku agent answered (see "Not done") confirm it end to end.
 - **Harness**: `eval/harness/planted.py`, `store.py` additions, CLI `python -m eval planted`. `gate` refuses planted against dev or held-out, `rescore` refuses a planted run, `insights` and `export-telemetry` skip it. Opening log appended before any event is answered. Own MLflow experiment `pharmagentics-planted`, own row `<system>@planted` (`-partial`, `-control`).
 - **Tests**: `eval/tests/test_planted.py` 25 tests on a temp store with two fake events and a fake system.
 
@@ -57,7 +57,8 @@ After the rebase onto `main` (pull request #46 merged), `eval/tests/test_planted
 
 ## Not done
 
-- No Haiku (or low-code) run: no model was called. No gate against a baseline (there is none by design).
+- **No valid Haiku result.** One Haiku pass was started on 2026-12-09 (run `93adab64`): the first 7 events were answered and the other 53 are run errors, because the Anthropic account ran out of credit ("Your credit balance is too low"). The 7 answered events (promotion and supply only: 5 of 5 medium and large named right, 2 small ones correctly not credited, lag recovered 3 of 3) are too few and too one-sided to report; do not quote the run. It shows one thing: the agent's tools do read the variant release end to end. Rerun after a top-up; the full pass should take about 15 to 20 minutes at the pace of those 7.
+- No low-code run. No gate against a baseline (there is none by design).
 - The Evaluation page and the telemetry export do not show planted runs (they are skipped on purpose).
 - The held-out set was not read or listed.
 
