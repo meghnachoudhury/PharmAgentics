@@ -175,6 +175,8 @@ def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None
                 seen.add(r.info.run_id)
                 if r.data.tags.get("split") == "holdout" and not include_heldout:
                     continue
+                if r.data.tags.get("split") == "planted":  # a planted-events run is never a golden-set score (core-012 FR-009)
+                    continue
                 runs.append(r)
     runs.sort(key=lambda r: r.info.start_time, reverse=True)
     parents = [_run(r) for r in runs if "mlflow.parentRunId" not in r.data.tags][:MAX_RUNS]

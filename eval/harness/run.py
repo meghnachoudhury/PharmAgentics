@@ -365,7 +365,10 @@ def gate(candidate: str, baseline: str, uri: str | None = None) -> int:
     client = mlflow.MlflowClient()
     from . import heldout as ho
 
-    if (why := ho.refusal(client.get_run(candidate).data.tags, client.get_run(baseline).data.tags)):
+    from . import planted
+
+    tags = client.get_run(candidate).data.tags, client.get_run(baseline).data.tags
+    if (why := planted.refusal(*tags) or ho.refusal(*tags)):
         print(f"  {why}")
         return 2
     cand, base = client.get_run(candidate).data.metrics, client.get_run(baseline).data.metrics

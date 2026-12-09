@@ -1,4 +1,4 @@
-"""python -m eval {import-stories, check, run, rescore, delta, gate, heldout-status, candidates, insights, export-telemetry, import-uat, ui}"""
+"""python -m eval {import-stories, check, run, rescore, delta, gate, planted, heldout-status, candidates, insights, export-telemetry, import-uat, ui}"""
 from __future__ import annotations
 
 import argparse
@@ -56,6 +56,13 @@ def main(argv=None) -> int:
     dl.add_argument("--no-log", action="store_true", help="print only; do not log the delta on the agent run")
     dl.add_argument("--heldout", action="store_true", help="both runs are held-out runs (logs an opening); never mixed with a dev run")
 
+    pl = sub.add_parser("planted", help="ask a Briefing engine the planted events' questions on each event's variant database (core-012)")
+    pl.add_argument("--system", required=True, choices=["briefing_scripted", "briefing_agent", "briefing_lowcode"])
+    pl.add_argument("--brand", default="all", choices=["all", "BXA", "BXC"], help="one brand's events (default all)")
+    pl.add_argument("--kinds", help="comma-separated kinds: promotion,supply,access,competitor,data,null,trap (default all)")
+    pl.add_argument("--limit", type=int, help="the first N events by id (a partial run is its own row, never the full one)")
+    pl.add_argument("--model", help="model for the agent system, e.g. anthropic:claude-haiku-5-5")
+
     sub.add_parser("heldout-status", help="print the held-out openings log and, per opening, whether code changed since (core-006 FR-008)")
 
     cand = sub.add_parser("candidates", help="draft golden-set candidates from UAT votes on answers (core-008)")
@@ -104,6 +111,12 @@ def main(argv=None) -> int:
     if args.cmd == "check" and args.heldout:
         from .harness import heldout
         return heldout.check()
+
+    if args.cmd == "planted":
+        from .harness import planted
+        kinds = [k.strip() for k in args.kinds.split(",")] if args.kinds else None
+        planted.run(args.system, brand=args.brand, kinds=kinds, limit=args.limit, model=args.model)
+        return 0
 
     if args.cmd == "heldout-status":
         from .harness import heldout

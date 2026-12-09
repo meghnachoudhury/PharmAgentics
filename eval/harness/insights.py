@@ -115,7 +115,7 @@ def _read_store(path: Path, exclude_rescored: bool = False) -> list[dict]:
         for rid, key, value in rows("select run_uuid, key, value from params where key in (?,?,?,?,?)", PARAM_KEYS):
             params[rid][key] = value
         child_parent = dict(rows("select run_uuid, value from tags where key = 'mlflow.parentRunId'"))
-        heldout = {rid for (rid,) in rows("select run_uuid from tags where key = 'split' and value = 'holdout'")}  # not a dev run
+        heldout = {rid for (rid,) in rows("select run_uuid from tags where key = 'split' and value in ('holdout', 'planted')")}  # not a dev run
         rescored = {rid for (rid,) in rows("select run_uuid from tags where key = 'rescored_from'")} if exclude_rescored else set()
         errors = defaultdict(float)  # run errors (crashed cases): such a run is not a fair "last run" to compare with
         levels = set()  # runs scored with the key-fact levels; the rest used the earlier rule and are not comparable

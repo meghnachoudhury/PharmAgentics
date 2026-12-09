@@ -6,6 +6,13 @@ The 42 dev cases need only agent-visible data, so a default run never comes here
     <store>/heldout/briefing/*.yaml   held-out cases, the dev case model with `split: holdout`
     <store>/heldout/openings.log      one JSON line per opening, appended and never rewritten (core-006 FR-008)
 
+The planted-events evaluation (core-012) reads the same store, only for an explicit `eval planted` request:
+
+    <store>/planted/events/*.json       one record per planted event: the question and definition to ask, the answer key
+                                        (what was planted, where, how big) and the path of the event's variant database
+    <store>/planted/variants/<id>/      the variant releases and their DuckDB files
+    <store>/planted/openings.log        one JSON line per opening, appended and never rewritten
+
 Nothing here writes a case, a fact or an answer into the repository.
 """
 from __future__ import annotations
@@ -96,3 +103,68 @@ def target_problems(targets: dict[str, float]) -> list[str]:
         return []
     return [f"target {name} is {targets.get(name)}, below {value} recorded at the first opening ({first.get('time')})"
             for name, value in sorted(first["targets"].items()) if targets.get(name) is None or targets[name] < value - 1e-9]
+
+
+# -- planted events (core-012) ----------------------------------------------------------------------------------------
+
+PLANTED_KINDS = ("promotion", "supply", "access", "competitor", "data", "null", "trap")
+
+
+def planted_dir() -> Path:
+    return store_path() / "planted"
+
+
+def planted_openings_path() -> Path:
+    return planted_dir() / "openings.log"
+
+
+def planted_files(brand: str | None = None, kinds: list[str] | None = None) -> list[Path]:
+    """Event records, by id; `brand` (BXA, BXC) and `kinds` narrow them."""
+    files = sorted((planted_dir() / "events").glob("*.json"))
+    out = []
+    for path in files:
+        meta = json.loads(path.read_text(encoding="utf8"))
+        if brand not in (None, "all") and meta.get("brand") != brand:
+            continue
+        if kinds and meta.get("kind") not in kinds:
+            continue
+        out.append(path)
+    return out
+
+
+def load_planted_events(brand: str | None = None, kinds: list[str] | None = None, limit: int | None = None) -> list[dict]:
+    """The planted events (each record plus `database_path`, the absolute path of its variant database, which must sit inside the
+    store). `limit` keeps the first N by id."""
+    root = planted_dir().resolve()
+    events = []
+    for path in planted_files(brand, kinds)[: limit if limit else None]:
+        event = json.loads(path.read_text(encoding="utf8"))
+        database = (root / event["database"]).resolve()
+        if root not in database.parents or not database.is_file():
+            raise ValueError(f"{path.name}: its database is missing or outside the store")
+        events.append({**event, "database_path": str(database)})
+    return events
+
+
+def planted_fingerprint(events: list[dict]) -> str:
+    """Hash of the event records (the planted run's `golden_version`: a hash only, it shows no event)."""
+    digest = hashlib.sha256()
+    for event in events:
+        digest.update(event["id"].encode())
+        digest.update(json.dumps({k: v for k, v in event.items() if k != "database_path"}, sort_keys=True).encode())
+    return digest.hexdigest()[:12]
+
+
+def read_planted_openings() -> list[dict]:
+    path = planted_openings_path()
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf8").splitlines() if line.strip()]
+
+
+def log_planted_opening(entry: dict) -> None:
+    """Append one opening of the planted events. The log is only ever appended to."""
+    path = planted_openings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf8") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
