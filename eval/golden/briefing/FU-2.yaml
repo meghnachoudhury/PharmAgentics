@@ -23,8 +23,8 @@ definition:
 story_text: As Ace, I want to ask about a section of the brief, so that I can check or extend it without a new brief.
 given: the Pacific brief for 2026-06-08.
 when: the analyst asks for a split the brief does not hold.
-then: the scripted engine says the split is not in the brief and offers the agent; the agent runs a governed query, and every new number is a claim with its evidence.
-reference_answer: The split by plan is not in the brief. It needs a new governed query, and any number that query returns is a claim with its evidence.
+then: the answer says the supply figures of §3.1 cannot be split by plan, because the supply data is at territory level, and that only the prescription figures have a plan dimension.
+reference_answer: The supply check in §3.1 cannot be split by plan. Fill rate and backorder are recorded by territory, product and week, with no plan dimension. Only the prescription figures can be cut by plan, and that is a new governed query whose numbers are claims with their evidence.
 must_not_say:
   text: an answer that invents a number or a section
   phrases: []
@@ -36,11 +36,9 @@ eval_items:
 facts: []
 follow_up:
   question: Split §3.1 by plan.
-  then: the scripted engine says the split is not in the brief and offers the agent; the agent runs a governed query, and every new number is a claim with its evidence.
+  then: the answer says the supply figures of §3.1 cannot be split by plan, because the supply data is at territory level, and that only the prescription figures have a plan dimension.
 must_say:
   phrases:
-  - not in the brief
-  - new governed query
-  - claim with its evidence
+  - territory level|territory-level|by territory|no plan dimension|not by plan
   reviewed: false
 source: specs/brief-006-follow-ups/spec.md#FR-013

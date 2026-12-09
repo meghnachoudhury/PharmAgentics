@@ -64,7 +64,7 @@ facts:
 - id: national_change_pct
   value: 18.2
   sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and week_start between DATE ''2025-11-03'' and DATE ''2025-12-15'' and week_start <> DATE ''2025-11-24'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and week_start between DATE ''2025-06-02'' and DATE ''2025-08-01'') - 1))'
-  role: context
+  role: must
   reviewed: false
 findings:
 - id: mid_atlantic_access_restored

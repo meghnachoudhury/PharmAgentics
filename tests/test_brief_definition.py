@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agents" / "brand-briefing"))
 
 from pharmagentics.tools import DEFAULT_DB  # noqa: E402
+from deliberate_text import without_deliberate  # noqa: E402
 from signoff_helpers import approve  # noqa: E402
 from pharmagentics.tools import definition as defs  # noqa: E402
 from pharmagentics.tools.definition import Definition  # noqa: E402
@@ -124,7 +125,7 @@ def test_words_are_plain_sentences():
     assert "the previous six weeks" in text and "Levels shown: national and territory." in text
     assert "Also shown against the four weeks before Metacora launched (2026-02-02 to 2026-02-23)." in text
     assert "total prescriptions (TRx) beside new patients (NBRx)" in text and "the national change and the other territories" in text
-    assert "Holiday weeks are left out." in text
+    assert defs.PERIOD_HOLIDAYS in text and "Holiday weeks in the comparison weeks: kept, as stated." in text
     assert not re.search(r"[a-z]+_[a-z]+", text)  # no raw ids
     assert "Territories counted: like for like, only territories reportable in both periods." in defs.words(Definition())
     assert defs.changed_words(Definition()) == [] and defs.assumption_sentence(Definition()) is None
@@ -136,7 +137,7 @@ def test_words_are_plain_sentences():
 # -- DB4 (1): the pre-selected definition is today's brief ----------------------------------------------
 
 def _same_as_today(env: dict, saved: dict) -> None:
-    assert env["answer"] == saved["answer"]
+    assert without_deliberate(env["answer"]) == without_deliberate(saved["answer"])
     assert [(c["value"], c["evidence_id"]) for c in env["claims"]] == [(c["value"], c["evidence_id"]) for c in saved["claims"]]
     assert json.loads(json.dumps(env["evidence"])) == saved["evidence"]
     assert env["abstained"] == saved["abstained"]
@@ -153,7 +154,7 @@ def test_the_pre_selected_definition_reproduces_todays_brief(case):
     from_json = brief(saved["question"], definition=Definition(comparison=comparison).to_json())
     for env in (implicit, explicit, from_json):
         _same_as_today(env, saved)
-    assert "Holiday weeks are left out." in implicit["answer"] or "Calendar weeks in this period are left out" in implicit["answer"] \
+    assert "Holiday weeks in the period are left out of the stories." in implicit["answer"] or "Calendar weeks in this period are left out" in implicit["answer"] \
         or "Calendar weeks are left out of the stories." in implicit["answer"]
 
 
@@ -376,7 +377,7 @@ def test_the_assumptions_block_adds_one_short_line_for_a_changed_definition():
     assert "Brief definition, changed from the pre-selected values:" in env["answer"]
     assert len([x for x in text.splitlines() if x.startswith("- ")]) <= 5
     default = brief(q(EVENTFUL))
-    assert "Brief definition" not in default["answer"] and "Holiday weeks are left out." in section(default, "6")["text"]
+    assert "Brief definition" not in default["answer"] and "Holiday weeks in the period are left out of the stories." in section(default, "6")["text"]
 
 
 @needs_db
@@ -466,7 +467,7 @@ def test_a_brief_is_stored_and_returned_with_its_definition_and_leaders_see_it_i
     assert d["measure"] == ["nbrx"] and d["relative_to"] == ["national"] and d["grain"] == ["national", "territory"]
     assert d["territories"] == ["like_for_like"]
     assert (d["first_week"], d["last_week"]) == (EVENTFUL, EVENTFUL) and d["comparison"] == []  # weeks filled from the query
-    assert "Measure: new patients (NBRx)." in brief_["definition_words"] and "Holiday weeks are left out." in brief_["definition_words"]
+    assert "Measure: new patients (NBRx)." in brief_["definition_words"] and "Holiday weeks in the period are left out of the stories." in brief_["definition_words"]
     assert brief_["claims"][0]["labels"]["measure"] == "nbrx" and "new patients (NBRx)" in brief_["answer"]
     # the same request again is the same brief; the default definition is a different one
     assert analyst.post("/api/briefing/query", json=body).json()["brief_id"] == brief_["brief_id"]
@@ -552,6 +553,60 @@ def test_the_scope_route_proposes_a_definition(tmp_path, monkeypatch):
     assert pre["comparison"] == [{"kind": "pre_launch", "weeks": None, "start": None, "end": None}]
     early = analyst.post("/api/briefing/scope", json={"question": "Compare the week of 2025-06-02 with the weeks before Metacora launched"}).json()
     assert early["definition"]["comparison"][0]["kind"] == "previous" and any("pre-launch" in n for n in early["notes"])
+
+
+def test_the_holiday_weeks_selector_is_the_seventh_and_is_worded():
+    """brief-011 I10: one choice, default keep; both values have their own sentence, and the period's sentence is separate."""
+    d = Definition(holiday_weeks="leave_out")
+    assert Definition().holiday_weeks == "keep" and Definition().is_pre_selected and not d.is_pre_selected
+    assert defs.changed_words(Definition()) == [] and defs.changed_words(d) == [defs.HOLIDAY_WORDS["leave_out"]]
+    assert "holiday weeks in the comparison left out" in defs.assumption_sentence(d)
+    kept, left = " ".join(defs.words(Definition())), " ".join(defs.words(d))
+    assert defs.PERIOD_HOLIDAYS in kept and defs.PERIOD_HOLIDAYS in left  # the period's weeks, whatever the comparison does
+    assert defs.HOLIDAY_WORDS["keep"] in kept and defs.HOLIDAY_WORDS["leave_out"] in left and defs.HOLIDAY_WORDS["keep"] not in left
+    assert defs.PERIOD_HOLIDAYS != defs.HOLIDAY_WORDS["keep"] != defs.HOLIDAY_WORDS["leave_out"]
+    assert not digits_outside_tokens(defs.assumption_sentence(d))
+
+
+@needs_db
+def test_the_default_payload_is_todays_and_leave_out_changes_only_the_comparison_weeks():
+    base = brief(q(ROUTINE))
+    explicit = brief(q(ROUTINE), definition=Definition(holiday_weeks="keep"))
+    assert explicit["answer"] == base["answer"] and explicit["claims"] == base["claims"]
+    out = brief(q("2026-10-05"), definition=Definition(holiday_weeks="leave_out"))
+    assert "Holiday weeks in the comparison weeks: left out" not in out["answer"]  # the words are the form's; the brief prints the weeks
+    assert "Left out of the comparison as holiday weeks: 2026-09-07 (Labor Day week)" in out["answer"]
+    assert "Brief definition, changed from the pre-selected values: holiday weeks in the comparison left out." in out["answer"]
+
+
+@needs_db
+def test_the_selector_travels_through_the_api_and_the_stored_brief(tmp_path, monkeypatch):
+    analyst = _client(tmp_path, monkeypatch)
+    body = {**QUERY, "definition": {"holiday_weeks": "leave_out", "comparison": None}}
+    r = analyst.post("/api/briefing/query", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["definition"]["holiday_weeks"] == "leave_out" and "Holiday weeks in the comparison weeks: left out" in " ".join(r.json()["definition_words"])
+    plain = analyst.post("/api/briefing/query", json=QUERY).json()
+    assert plain["definition"]["holiday_weeks"] == "keep" and "Holiday weeks in the comparison weeks: kept, as stated." in " ".join(plain["definition_words"])
+    from pharmagentics.api.store import brief_id
+    same = {"system": "s", "data_version": "v", "week_start": "w", "territory_id": None, "question": "q"}
+    default = {"territories": ["like_for_like"], "measure": ["trx"], "grain": ["national", "territory", "plan", "channel", "specialty"],
+               "relative_to": ["other_territories"], "comparison": []}
+    assert brief_id({**same, "definition": default}) == brief_id({**same, "definition": {**default, "holiday_weeks": "keep"}}) == brief_id(same)
+    assert brief_id({**same, "definition": {**default, "holiday_weeks": "leave_out"}}) != brief_id(same)
+    with pytest.raises(Exception):
+        analyst.post("/api/briefing/query", json={**QUERY, "definition": {"holiday_weeks": "drop"}}).raise_for_status()
+
+
+def test_a_question_that_asks_to_leave_holiday_weeks_out_proposes_it_and_a_bad_value_never_errors():
+    from pharmagentics.api import service
+
+    assert service._question_words("How did Pacific do, excluding holiday weeks from the comparison?")["holiday_weeks"] == "leave_out"
+    assert "holiday_weeks" not in service._question_words("How did Pacific do over the holidays?")
+    d = service.proposed_definition("2026-08-24", "2026-08-24", 4, False, {"holiday_weeks": "leave_out"}, [])
+    assert d["holiday_weeks"] == "leave_out"
+    notes: list[str] = []
+    assert service.proposed_definition("2026-08-24", "2026-08-24", 4, False, {"holiday_weeks": "never"}, notes)["holiday_weeks"] == "keep" and notes
 
 
 def test_a_models_proposed_selectors_are_checked_and_never_an_error():

@@ -7,7 +7,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2026-10-05, Southeast: How did BXA TRx move, and why?'
-review_note: From the mentor's review of 2026-11-20 (item 2.1). Drafted 2026-11-27; expected answer approved by Michael 2026-11-27.
+review_note: From the mentor's review of 2026-11-20 (item 2.1). Drafted 2026-11-27; expected answer approved by Michael 2026-11-27. Golden audit 2026-12-08 (ruling R4) left Labor Day week out of the comparison and restated the baseline facts; that change is undone the same day (eval/golden/changes/2026-12-08-rev-1-holiday-kept.md), because the comparison is the analyst's stated four weeks and the brief keeps Labor Day week in it and names it.
 period: week of 2026-10-05
 anchor: Southeast recovery after the August rep-coverage lapse
 definition:
@@ -20,11 +20,12 @@ definition:
   measure: trx
   grain: [national, territory, plan, channel, specialty]
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Ace, I want a territory I ask about read against its own normal range and its recent history, so that a recovery is not reported as a new promotion push.
 given: Southeast's rep coverage lapsed from 2026-08-03 to 2026-08-31 (calls 15 to 26 a week) and came back in September.
 when: the analyst asks about Southeast for the week of 2026-10-05.
 then: the brief says the change is within Southeast's normal range, names the August lapse and its recovery as context, and supports no driver for it.
-reference_answer: 'Southeast had 793 BXA TRx in the week of 2026-10-05, up 19.6% on the average of the four weeks before (663 a week, 2026-09-07 to 2026-09-28) but inside the range of those weeks (529 to 799), so the change is within its normal range. Rep calls were 61 against 52 a week in those weeks, under the bar for a promotion change; they had lapsed to 15 to 26 a week from 2026-08-03 to 2026-08-31. The movement is recovery after that lapse, not a new promotion push.'
+reference_answer: 'Southeast had 793 BXA TRx in the week of 2026-10-05, up 19.6% on the average of the four weeks before (663 a week, 2026-09-07 to 2026-09-28) but inside the range of those weeks (529 to 799), so the change is within its normal range. Rep calls were 61 against 52 a week in those weeks, under the bar for a promotion change; they had lapsed to 15 to 26 a week from 2026-08-03 to 2026-08-31. The movement is recovery after that lapse, not a new promotion push. The comparison weeks include the week of 2026-09-07 (Labor Day week), a holiday week, which is kept.'
 must_not_say:
   text: '"Promotion pushed Southeast up 51%", or calls compared with a window the brief does not state.'
   phrases:
@@ -35,6 +36,7 @@ must_say:
   phrases:
   - within its normal range
   - lapse
+  - Labor Day
 action: Ace keeps Southeast as context, not a story, and notes the recovery.
 eval_items:
 - EV-4.3

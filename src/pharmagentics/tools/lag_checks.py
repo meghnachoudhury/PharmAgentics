@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from . import queries as q
-from .checks import Check, access_events, check_competitor, check_data, context_baseline
-from .brands import briefing_brand
+from .checks import Check, access_events, check_competitor, check_data, competitor_access_events, context_baseline
+from .brands import PRODUCTS, briefing_brand
 from .registry import Registry
 
 DRIVER_LAGS = (0, 1, 2)
@@ -48,6 +48,48 @@ def check_access(reg: Registry, terr: str, W, B, *, plan: str | None = None, bra
                  f"Access: supported. The {readable(e['plan'])} ({lives} of the territory's covered lives) {move} "
                  f"effective {e['month']}. {brand_id} volume on that plan {trend} {change}. "
                  "The monthly source cannot distinguish a weekly lag.", {"plan": e["plan"], "events": events})
+
+
+def check_competitor_access(reg: Registry, terr: str, W, B, *, plan: str, brand_id: str = "BXA") -> Check | None:
+    """Competitive intelligence on one plan: another product's formulary move on the plan in the months of the period
+    or the two weeks before it, which lines up with the brief's own reportable TRx on that plan the way a competitor's
+    move would push it (the competitor tightened and our TRx rose, or it eased and ours fell). The same plan-level
+    alignment the own-access check uses, run the other way round. Returns None when no move on the plan aligns (a move
+    that runs the wrong way is no support). Otherwise a `competitor` check labelled competitive intelligence: supported
+    when the plan's change is beyond its own normal range (`stages.plan_within_normal_range`, the territory screen's
+    materiality rule on the plan), `within_range` (not credited) when it is inside it. An association from one plan."""
+    if not W or not B:
+        return None
+    shifted = [q.shift(w, -lag) for lag in DRIVER_LAGS for w in W]
+    events = [e for e in competitor_access_events(reg, terr, shifted, brand_id=brand_id) if e["plan"] == plan]
+    pct = reg.scalar(q.pct_change(q.mean_weekly(W, plan=plan, product=brand_id), q.mean_weekly(B, plan=plan, product=brand_id)))
+    matched = [e for e in events if pct is not None and (pct > 0 if e["restricted"] else pct < 0)]
+    if not matched:
+        return None
+    e = matched[0]
+    change = reg.claim("get_plan_metric", q.pct_change(q.mean_weekly(W, plan=plan, product=brand_id), q.mean_weekly(B, plan=plan, product=brand_id)),
+                       "pct", plan=plan, weeks=len(W))
+    lives = reg.claim(
+        "lookup_access_events",
+        f"select 100.0 * (select max(covered_lives_weight) from raw.dim_plan where plan_id = '{plan}') / "
+        f"(select sum(covered_lives_weight) from raw.dim_plan where territory_id = '{terr}')", "pct", plan=plan)
+    name = PRODUCTS.get(e["product"], e["product"])
+    move = "tightened (tier, prior authorization or step therapy)" if e["restricted"] else "eased (tier, prior authorization or step therapy)"
+    trend = "rose" if e["restricted"] else "fell"
+    from . import stages  # local: stages imports this module
+    from .splits import readable  # local: splits imports stages, which imports this
+
+    detail = {"plan": plan, "product": e["product"], "month": e["month"], "events": matched, "competitive_intelligence": True,
+              "plan_level": True}
+    if stages.plan_within_normal_range(reg, brand_id, W, B, terr, plan):  # the screen's materiality rule, on the plan
+        return Check("competitor", stages.IN_RANGE,
+                     f"Competitor: not credited, as competitive intelligence. {name}'s formulary position on the {readable(plan)} "
+                     f"({lives} of the territory's covered lives) {move} effective {e['month']}, and {brand_id} volume on that plan "
+                     f"{trend} {change}, but that change is inside the plan's own normal range, so no driver is credited for it.", detail)
+    return Check("competitor", "supported",
+                 f"Competitor: supported, as competitive intelligence. {name}'s formulary position on the {readable(plan)} "
+                 f"({lives} of the territory's covered lives) {move} effective {e['month']}. {brand_id} volume on that plan "
+                 f"{trend} {change}. An association from one plan; the monthly source cannot distinguish a weekly lag.", detail)
 
 
 def _lagged_levels(reg: Registry, table: str, column: str, terr: str, W, B, brand_id: str = "BXA") -> list:

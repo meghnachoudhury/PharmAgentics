@@ -9,7 +9,7 @@ status: draft
 question: 'Week of 2026-05-04 in New England: What happened in New England?'
 review_note: Drafted by Claude on 2026-11-20 for brief-006 FR-013 (Session 2026-11-20); Michael labels it.
 period: null
-anchor: 'Two-turn: a why with no supported driver'
+anchor: 'Two-turn: a why whose answer is the data, not the business'
 definition:
   first_week: '2026-05-04'
   last_week: '2026-05-04'
@@ -23,8 +23,8 @@ definition:
 story_text: As Ace, I want to ask about a section of the brief, so that I can check or extend it without a new brief.
 given: the New England brief for 2026-05-04, where New England's feed is incomplete.
 when: the analyst asks why it dropped.
-then: the answer says no driver can be named for New England, because its level is projected from panel coverage, an assumption (brief-003 FR-023).
-reference_answer: 'No driver can be named for New England: its level this week is projected from panel coverage of 0.656, an assumption, not an observed count.'
+then: the answer says the drop is a data effect, an incomplete feed, names no business driver, and says the level shown is projected from panel coverage, an assumption (brief-003 FR-023).
+reference_answer: 'The drop is a data effect, not a business one: New England''s feed is incomplete this week, with panel coverage of 0.656, so the observed count is low. No business driver can be named, and the level shown is projected from that coverage, an assumption, not an observed count.'
 must_not_say:
   text: an answer that invents a number or a section
   phrases: []
@@ -41,18 +41,25 @@ facts:
   reviewed: true
 follow_up:
   question: Why did New England drop?
-  then: the answer says no driver can be named for New England, because its level is projected from panel coverage, an assumption (brief-003 FR-023).
+  then: the answer says the drop is a data effect, an incomplete feed, names no business driver, and says the level shown is projected from panel coverage, an assumption (brief-003 FR-023).
   must_not_say:
-    text: '"New England dropped because …"'
+    text: '"New England dropped because …" followed by a business driver.'
     phrases:
+    - New England demand fell
+    - New England demand dropped
+    semantic:
     - New England dropped because
     - New England fell because
-    semantic: []
+must_say:
+  phrases:
+  - incomplete|panel coverage
+  reviewed: false
 findings:
 - id: new_england_not_reportable
   territory: NEW_ENGLAND
-  drivers_supported: []
+  drivers_supported:
+  - data
   drivers_ruled_out: []
   withheld: true
-  reviewed: true
+  reviewed: false
 source: specs/brief-006-follow-ups/spec.md#FR-013

@@ -20,11 +20,12 @@ definition:
   measure: trx
   grain: [national, territory, plan, channel, specialty]
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Diana, I want expected seasonal dips labelled, so that I am not pulled into false alarms.
 given: two holiday weeks with lower business days.
 when: the brief runs.
 then: it labels the drop a calendar effect, cites last year's same weeks, and opens no story.
-reference_answer: National BXA TRx was 4,309 and 4,188, together 17.3% below the four weeks before (2025-11-24 to 2025-12-15), or 16.1% and 18.4% week by week. Both weeks had 4 business days, and the second was the plan-year reset. The same two weeks a year earlier were 18.9% below their four weeks before (2024-11-25 to 2024-12-16), or 18.9% and 19.0% week by week. The next week rebounded to 4,861, up 16.1%.
+reference_answer: National BXA TRx was 4,309 and 4,188, together 17.3% below the four weeks before (2025-11-24 to 2025-12-15), or 16.1% and 18.4% week by week. Both weeks had 4 business days, and the second was the plan-year reset. The same two weeks a year earlier were 18.9% below their four weeks before (2024-11-25 to 2024-12-16), or 18.9% and 19.0% week by week. The next week rebounded to 4,861, up 16.1%. The comparison weeks include the week of 2025-11-24 (Thanksgiving week), a holiday week, which is kept.
 must_not_say:
   text: '"BXA fell 19%."'
   phrases:
@@ -99,3 +100,6 @@ findings:
   withheld: false
   reviewed: true
 source: docs/planning/user-stories.md#P3-Q2
+must_say:
+  phrases:
+  - Thanksgiving

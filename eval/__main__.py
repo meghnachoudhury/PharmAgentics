@@ -1,4 +1,4 @@
-"""python -m eval {import-stories, check, run, gate, candidates, insights, export-telemetry, import-uat, ui}"""
+"""python -m eval {import-stories, check, run, rescore, delta, gate, heldout-status, candidates, insights, export-telemetry, import-uat, ui}"""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,9 @@ def main(argv=None) -> int:
     imp.add_argument("--brand", default="BXA", choices=["BXA", "BXC"],
                      help="BXC drafts the Lipidara cases (brand: BXC, story BXC-P1-Q1, ids continuing after the highest C-NNN); default BXA")
 
-    sub.add_parser("check", help="validate the golden set and recompute every fact from the data")
+    chk = sub.add_parser("check", help="validate the golden set and recompute every fact from the data")
+    chk.add_argument("--heldout", action="store_true",
+                     help="check the held-out cases in the store instead; prints counts only, never a case or a value")
 
     run = sub.add_parser("run", help="score a system on the golden set and log it to MLflow")
     run.add_argument("--system", required=True, choices=["reference", "naive_llm", "briefing_scripted", "forecast_scripted",
@@ -30,6 +32,10 @@ def main(argv=None) -> int:
                      help="which brand's cases to run (default BXA, so a run is what it was before Lipidara). A system that does "
                           "not support a brand skips those cases: recorded, never run, never scored. A BXC or mixed run is logged "
                           "as system@BXC / system@BXA+BXC; a mixed run adds per-brand pooled metrics (suffix _bxa, _bxc)")
+    run.add_argument("--heldout", action="store_true",
+                     help="run the held-out cases from the store (core-006 FR-008) as the row <system>@heldout. The opening is logged "
+                          "first; the console shows run-level metrics and pass or fail per case id only. Without this flag the "
+                          "store is never read")
     run.add_argument("--judge", nargs="?", const="default", default=None,
                      help="add LLM judges; optional model URI (default ollama:/gemma3:4b)")
     run.add_argument("--model", help="model for agent systems: ollama:<model> or gemini:<model> "
@@ -38,6 +44,19 @@ def main(argv=None) -> int:
     gate = sub.add_parser("gate", help="fail if a candidate run regresses on gated checks")
     gate.add_argument("candidate")
     gate.add_argument("baseline")
+
+    resc = sub.add_parser("rescore", help="score a stored run's answers again with the current golden set and scorers; calls no system")
+    resc.add_argument("run", help="run ID (the parent run; a rerun's ID reads its parent)")
+    resc.add_argument("--heldout", action="store_true", help="the run is a held-out run: read the held-out cases (logs an opening); "
+                                                              "required for one, refused for a dev run")
+
+    dl = sub.add_parser("delta", help="agent minus scripted on the checks a model can move, from two stored runs (core-011 FR-024)")
+    dl.add_argument("agent", help="the agent run ID")
+    dl.add_argument("scripted", help="the scripted run ID to compare with (same cases and brand)")
+    dl.add_argument("--no-log", action="store_true", help="print only; do not log the delta on the agent run")
+    dl.add_argument("--heldout", action="store_true", help="both runs are held-out runs (logs an opening); never mixed with a dev run")
+
+    sub.add_parser("heldout-status", help="print the held-out openings log and, per opening, whether code changed since (core-006 FR-008)")
 
     cand = sub.add_parser("candidates", help="draft golden-set candidates from UAT votes on answers (core-008)")
     cand.add_argument("--state-dir", type=Path, help="downloaded state folder (default: local/feedback-export, else local/state)")
@@ -58,6 +77,8 @@ def main(argv=None) -> int:
 
     exp = sub.add_parser("export-telemetry", help="write the golden-set scores the hosted app shows (src/pharmagentics/api/telemetry.json)")
     exp.add_argument("--store", action="append", type=Path, help="MLflow sqlite store to read (repeatable; default eval/mlflow/mlflow.db)")
+    exp.add_argument("--include-heldout", action="store_true",
+                     help="also export held-out runs (run-level scores only). By default a held-out run is left out of the hosted app")
     uat = sub.add_parser("import-uat", help="log the hosted app's live use to MLflow (experiment pharmagentics-uat)")
     uat.add_argument("--state-dir", type=Path, help="downloaded state folder (default: local/uat-export)")
 
@@ -80,6 +101,14 @@ def main(argv=None) -> int:
         print(f"wrote {len(written)} case file(s): {', '.join(written) or 'none (all exist)'}")
         return 0
 
+    if args.cmd == "check" and args.heldout:
+        from .harness import heldout
+        return heldout.check()
+
+    if args.cmd == "heldout-status":
+        from .harness import heldout
+        return heldout.status()
+
     if args.cmd == "check":
         from .harness.cases import load_cases
         from .harness.integrity import check_facts, id_problems
@@ -94,6 +123,11 @@ def main(argv=None) -> int:
               f"draft {sum(c.status == 'draft' for c in cases)}, frozen {sum(c.status == 'frozen' for c in cases)}")
         print(f"facts: {len(results) - len(bad)} of {len(results)} recompute; "
               f"{sum(not c.facts for c in cases)} cases have no facts yet")
+        from .harness.cases import fact_territory
+        lost = [f"{c.id}:{f.id}" for c in cases for f in c.facts
+                if f.role == "must" and isinstance(f.value, (int, float)) and fact_territory(f)[0] is None]
+        if lost:  # core-011 FR-022: not anchored to a territory until the fact gets `territory:` in its case file
+            print(f"must facts with no known territory (not checked for place): {len(lost)}: {', '.join(lost)}")
         for r in bad:
             print(f"  MISMATCH {r.case} {r.fact}: golden {r.expected!r}, data {r.actual!r}")
         for msg in problems:
@@ -105,7 +139,7 @@ def main(argv=None) -> int:
         from .harness.run import run_suite
         judge = DEFAULT_JUDGE if args.judge == "default" else args.judge
         stories = [s.strip() for s in args.stories.split(",")] if args.stories else None
-        run_suite(args.system, args.lane, args.reruns, judge, stories, model=args.model, brand=args.brand)
+        run_suite(args.system, args.lane, args.reruns, judge, stories, model=args.model, brand=args.brand, heldout=args.heldout)
         return 0
 
     if args.cmd == "improve":
@@ -128,6 +162,16 @@ def main(argv=None) -> int:
     if args.cmd == "gate":
         from .harness.run import gate as run_gate
         return run_gate(args.candidate, args.baseline)
+
+    if args.cmd == "rescore":
+        from .harness.rescore import rescore
+        rescore(args.run, heldout=args.heldout)
+        return 0
+
+    if args.cmd == "delta":
+        from .harness.delta import delta
+        delta(args.agent, args.scripted, log=not args.no_log, heldout=args.heldout)
+        return 0
 
     if args.cmd == "candidates":
         from .harness import candidates
@@ -154,8 +198,9 @@ def main(argv=None) -> int:
 
     if args.cmd == "export-telemetry":
         from .harness import telemetry_export
-        snap = telemetry_export.export(stores=args.store)
-        print(f"wrote {telemetry_export.OUT} ({len(snap['runs'])} runs, {len(snap['latest'])} system/lane pairs)")
+        snap = telemetry_export.export(stores=args.store, include_heldout=args.include_heldout)
+        print(f"wrote {telemetry_export.OUT} ({len(snap['runs'])} runs, {len(snap['latest'])} system/lane pairs"
+              + ("" if args.include_heldout else "; held-out runs left out") + ")")
         return 0
 
     if args.cmd == "import-uat":

@@ -27,7 +27,24 @@ CONTROLS = {"reference", "naive_llm"}
 AGENT_SUFFIXES = ("_agent", "_lowcode")  # systems whose rows carry numbers_lost (insights.numbers_lost)
 MAX_RUNS = 60
 # Run-level scores logged without "/mean" (core-011 FR-019 to FR-021): the pooled recalls the targets are set on.
-RUN_LEVEL = ("key_fact_recall_pooled", "finding_recall_pooled", "key_fact_target_met", "finding_target_met", "over_word_budget")
+# The three key-fact levels (core-011 FR-022) are logged pooled too: C is `key_fact_recall_pooled`, the headline.
+RUN_LEVEL = ("key_fact_recall_pooled", "key_fact_recall_visible_pooled", "key_fact_recall_anywhere_pooled",
+             "finding_recall_pooled", "key_fact_target_met", "finding_target_met", "over_word_budget")
+# What the run was scored with. 2026-12-08 is when the key-fact levels and the audited golden labels came in; before it a
+# key fact counted wherever its number appeared and the labels were the unaudited ones. Read off the run itself: only a
+# run scored with the levels logs the visible-level pooled recall.
+SCORED_FROM = "2026-12-08"
+SCORED_BEFORE = f"before-{SCORED_FROM}"
+LEVELS_METRIC = "key_fact_recall_visible_pooled"
+HOLDOUT = "holdout"
+
+
+def scoring_version(metrics: dict) -> str | None:
+    """SCORED_FROM for a run scored with the key-fact levels, SCORED_BEFORE for one with only the earlier headline, and
+    None for a run that reports no key facts at all (a control with nothing to score)."""
+    if LEVELS_METRIC in metrics:
+        return SCORED_FROM
+    return SCORED_BEFORE if "key_fact_recall_pooled" in metrics or "key_fact_recall" in metrics else None
 
 
 def _run(r) -> dict:
@@ -35,17 +52,32 @@ def _run(r) -> dict:
     metrics = {k.removesuffix("/mean"): round(v, 4) for k, v in sorted(r.data.metrics.items())
                if k.endswith("/mean") or k in RUN_LEVEL}
     system = t.get("system", p.get("system", "?"))
+    source = t.get("rescored_from") or p.get("rescored_from")
+    split = t.get("split") or p.get("split")
     return {
         "run_id": r.info.run_id[:8],
         "started": datetime.fromtimestamp(r.info.start_time / 1000, timezone.utc).isoformat(timespec="minutes"),
         "minutes": round((r.info.end_time - r.info.start_time) / 60000, 1) if r.info.end_time else None,
         "system": system, "model": p.get("system", system).partition(":")[2] or None,
-        "lane": t.get("lane", p.get("lane", "all")), "control": system in CONTROLS,
+        "lane": t.get("lane", p.get("lane", "all")), "control": system.partition("@")[0] in CONTROLS,  # reference@BXC too
         "cases": int(p.get("cases", 0) or 0), "reruns": int(p.get("reruns", 1) or 1), "judge": p.get("judge", "off"),
         "code_version": p.get("code_version", "")[:12], "data_version": p.get("data_version", "")[:12],
         "metrics": {k: v for k, v in metrics.items() if not any(h in k.lower() for h in JUDGE_HINTS)},
         "judge_metrics": {k: v for k, v in metrics.items() if any(h in k.lower() for h in JUDGE_HINTS)},
+        # A re-scored copy of an older run (same system row, later timestamp): the page shows it as that run's baseline
+        # and never as the latest run of the system, which is the newest run that ran it.
+        **({"rescored_from": source[:8], "baseline": True} if source else {}),
+        **({"split": split} if split else {}),
+        **({"scoring_version": v} if (v := scoring_version(metrics)) else {}),
     }
+
+
+def is_baseline(run: dict) -> bool:
+    return bool(run.get("baseline"))
+
+
+def is_heldout(run: dict) -> bool:
+    return run.get("split") == HOLDOUT
 
 
 def cases_block(insights: dict, labels: dict[str, dict]) -> dict:
@@ -91,7 +123,7 @@ def cases_block(insights: dict, labels: dict[str, dict]) -> dict:
             if agent_system and lane == "briefing":
                 used.append("numbers_lost")
             entries.append({
-                "system": system, "lane": lane, "control": system.partition(":")[0] in CONTROLS,
+                "system": system, "lane": lane, "control": system.partition(":")[0].partition("@")[0] in CONTROLS,
                 "run_id": run["run_id"][:8], "started": run["started"], "golden_version": run["golden_version"],
                 "scorers": used, "kinds": {k: kind_of(k) for k in used}, "units": {k: unit_of(k) for k in used},
                 "report_only": [k for k in used if any(h in k.lower() for h in JUDGE_HINTS)],
@@ -120,10 +152,15 @@ def _finished_runs(uri: str) -> list:
         order_by=["attributes.start_time DESC"], max_results=500)
 
 
-def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None, stores: list[Path] | None = None) -> dict:
+def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None, stores: list[Path] | None = None,
+           include_heldout: bool = False) -> dict:
     """Write the snapshot. `insights` is the dict `insights.build` returns; without it the per-case block is built from
     the SQLite store(s) behind `uri` and `stores` (the default local store when both are absent), and left out for any
-    other kind of store. `stores` adds more SQLite stores; a run found in several is counted once."""
+    other kind of store. `stores` adds more SQLite stores; a run found in several is counted once. A held-out run (tag
+    `split=holdout`) is left out unless `include_heldout`: the hosted app shows dev scores only (core-006 FR-008). With
+    it, a held-out run is written with its run-level scores, `split` and case count, in `runs` and as the newest per
+    system in `holdout`; it never gets a per-case row (insights skips it) and is never a "latest". A re-scored run carries
+    `rescored_from` and `baseline`; it is in `runs` but never in `latest` or the per-case block."""
     missing = [str(s) for s in stores or [] if not Path(s).is_file()]
     if missing:  # MLflow would create an empty store at a mistyped path and the export would quietly lose its runs
         raise FileNotFoundError(f"No MLflow store at: {', '.join(missing)}")
@@ -136,21 +173,29 @@ def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None
         for r in _finished_runs(u):
             if r.info.run_id not in seen:
                 seen.add(r.info.run_id)
+                if r.data.tags.get("split") == "holdout" and not include_heldout:
+                    continue
                 runs.append(r)
     runs.sort(key=lambda r: r.info.start_time, reverse=True)
     parents = [_run(r) for r in runs if "mlflow.parentRunId" not in r.data.tags][:MAX_RUNS]
     latest: dict[str, dict] = {}
-    for r in parents:  # newest first, so the first per (system, lane) is the latest
-        latest.setdefault(f"{r['system']}|{r['lane']}", r)
+    held: dict[str, dict] = {}
+    for r in parents:  # newest first, so the first per (system, lane) that ran the system is the latest
+        if is_baseline(r):
+            continue
+        (held if is_heldout(r) else latest).setdefault(f"{r['system']}|{r['lane']}", r)
     snap = {"exported": datetime.now(timezone.utc).isoformat(timespec="minutes"), "source": "golden set (MLflow)",
             "note": "Scores from the golden questions. Scores from a model judge are shown for reference only.",
             "targets": dict(TARGETS), "latest": list(latest.values()), "runs": parents}
+    if include_heldout:
+        snap["holdout"] = list(held.values())
     sqlite = [p for p in (_store_for(u) for u in uris) if p is not None and p.exists()]
     if insights is None and sqlite:
         from .cases import load_cases
 
         cases = load_cases()
-        insights = build(sqlite, [(c.id, c.question) for c in cases], stories={c.id: c.story for c in cases})
+        insights = build(sqlite, [(c.id, c.question) for c in cases], stories={c.id: c.story for c in cases},
+                         exclude_rescored=True)
     if insights is not None:
         snap["cases"] = cases_block(insights, _labels())
     out.write_text(json.dumps(snap, indent=1) + "\n", encoding="utf-8")

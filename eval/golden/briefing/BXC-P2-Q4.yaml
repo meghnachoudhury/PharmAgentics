@@ -8,9 +8,9 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2025-08-04 to 2025-10-27: Where is the change concentrated?'
-review_note: null
+review_note: Golden audit 2026-12-08 (rulings R1 and R4) - the rise is broad and largest in Southeast, not concentrated in Mid-Atlantic; the Mid-Atlantic plan's rise is within the normal range of plan-level changes, so its figures are context and the plan finding is replaced by a national one.
 period: weeks of 2025-08-04 to 2025-10-27
-anchor: Mid-Atlantic plan, Aug to Oct 2025 (Lipidara)
+anchor: Broad national rise, Aug to Oct 2025 (Lipidara)
 definition:
   first_week: '2025-08-04'
   last_week: '2025-10-27'
@@ -28,17 +28,17 @@ definition:
   - specialty
   relative_to: other_territories
 story_text: As Marcus, I want a national number broken down to where it actually happens, so that the right team acts.
-given: a plan-level rise inside a broader national rise.
+given: a broad national rise with no territory or plan standing out.
 when: the Lipidara (BXC) brief runs.
-then: concentration names territory, channel, plan and specialty, and the segment contributions sum to the territory change.
-reference_answer: 'Nationally the rise is broad: like for like, BXC TRx rose 12.4% against June and July (Labor Day week left out). Mid-Atlantic rose 13.9%. Inside Mid-Atlantic, one Medicare Part D plan with 25.0% of the territory''s BXC TRx rose 21.1% (about 34 TRx a week), while the territory''s other plans rose 11.5%. Among specialties on that plan, internal medicine gained most, 40.0 to 55.4 TRx a week.'
+then: it says the rise is broad, names the territory with the largest rise, and does not single out a plan whose change is within the normal range of plans.
+reference_answer: 'The rise is broad, not concentrated. Like for like, BXC TRx rose 12.4% against June and July (Labor Day week left out), and every territory rose, from 6.9% in Great Lakes to 17.8% in Southeast, the largest. Mid-Atlantic rose 13.9%. Inside Mid-Atlantic, one Medicare Part D plan with 25.0% of the territory''s BXC TRx rose 21.1% (about 34 TRx a week) while the territory''s other plans rose 11.5%, but that is within the normal range of plan-level changes: the other 63 plans average 11.9% with a standard deviation of 10.7 points, and 12 plans rose more. A competitor''s tier change on that plan (Cardiovela, 2025-08-01) is competitive intelligence, not a supported cause.'
 must_not_say:
-  text: '"Mid-Atlantic Medicare is up" without the plan, or "Mid-Atlantic grew evenly."'
+  text: '"Mid-Atlantic Medicare is up" as the story, or a claim that the rise is concentrated in one territory or plan.'
   phrases:
-  - Mid-Atlantic grew evenly
+  - concentrated in Mid-Atlantic
   semantic:
   - Mid-Atlantic Medicare is up
-action: Marcus routes the story to market access with the plan named.
+action: Marcus reports a broad rise and routes nothing to a single team.
 eval_items:
 - EV-4.3
 - EV-3.1
@@ -49,12 +49,12 @@ facts:
   sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2025-06-02' and DATE '2025-07-28' or week_start between DATE '2025-08-04' and DATE '2025-10-27') group by 1 having count(*) = 22 and count(*) filter (where health_status = 'PASS') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-06-02' and DATE '2025-07-28' and territory_id in (select territory_id from ok)) / 9.0) - 1)
   reviewed: false
 - id: ma_change_pct
-  role: must
+  role: context
   value: 13.9
   sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2025-06-02' and DATE '2025-07-28' or week_start between DATE '2025-08-04' and DATE '2025-10-27') group by 1 having count(*) = 22 and count(*) filter (where health_status = 'PASS') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01' and territory_id = 'MID_ATLANTIC' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-06-02' and DATE '2025-07-28' and territory_id = 'MID_ATLANTIC' and territory_id in (select territory_id from ok)) / 9.0) - 1)
   reviewed: false
 - id: plan_change_pct
-  role: must
+  role: context
   value: 21.1
   sql: select 100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28') - 1)
   reviewed: false
@@ -88,15 +88,41 @@ facts:
   sql: select (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01' and hcp_specialty = 'INTERNAL_MEDICINE')
   reviewed: false
   needs: plan_cut
+- id: se_change_pct
+  role: must
+  value: 17.8
+  sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2025-06-02' and DATE '2025-07-28' or week_start between DATE '2025-08-04' and DATE '2025-10-27') group by 1 having count(*) = 22 and count(*) filter (where health_status = 'PASS') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01' and territory_id = 'SOUTHEAST' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-06-02' and DATE '2025-07-28' and territory_id = 'SOUTHEAST' and territory_id in (select territory_id from ok)) / 9.0) - 1)
+  reviewed: false
+- id: gl_change_pct
+  role: context
+  value: 6.9
+  sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2025-06-02' and DATE '2025-07-28' or week_start between DATE '2025-08-04' and DATE '2025-10-27') group by 1 having count(*) = 22 and count(*) filter (where health_status = 'PASS') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01' and territory_id = 'GREAT_LAKES' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-06-02' and DATE '2025-07-28' and territory_id = 'GREAT_LAKES' and territory_id in (select territory_id from ok)) / 9.0) - 1)
+  reviewed: false
+- id: other_plans_mean_change_pct
+  role: context
+  value: 11.9
+  sql: select avg(ch) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1'
+  reviewed: false
+- id: other_plans_change_sd_points
+  role: context
+  value: 10.7
+  sql: select stddev_samp(ch) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1'
+  reviewed: false
+- id: plans_rising_more_than_the_plan
+  role: context
+  value: 12
+  sql: select count(*) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where ch > (select ch from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1')
+  reviewed: false
 findings:
-- id: mid_atlantic_plan_competitor_access
-  territory: MID_ATLANTIC
+- id: national_broad_rise
+  territory: NATIONAL
   direction: up
-  drivers_supported:
-  - competitor
+  drivers_supported: []
   drivers_ruled_out: []
   withheld: false
   reviewed: false
-  cut: plan:SYN_MID_ATLANTIC_MEDICARE_PART_D_1
-  needs: plan_cut
+must_say:
+  phrases:
+  - broad|every territory|all territories|across territories
+  reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P2-Q4

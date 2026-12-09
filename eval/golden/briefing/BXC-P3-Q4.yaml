@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2026-09-28: Is this new or the same issue as last week, and is it getting better or worse?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R7) - the week before is a must fact, so 'new or continuing, better or worse' is scored, and 'continuing' is a must-say phrase.
 period: week of 2026-09-28
 anchor: Metacora at 31 weeks, 2026-09-28 (Lipidara)
 definition:
@@ -26,11 +26,12 @@ definition:
   - channel
   - specialty
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Diana, I want continuing stories marked with their trend, so that repeated alarms don't erode attention.
 given: a story that has run for months.
 when: the Lipidara (BXC) brief runs.
 then: it is marked "continuing," states the direction (worse, now flat), and is not rediscovered as new.
-reference_answer: The Metacora story is in its 31st week. Its share of the basket, averaged over 4-week blocks, went 2.2%, 6.7%, 9.8%, 12.0%, 13.1%, 13.8%, 15.3% and 15.2%. Lipidara's share over the same blocks went 34.7%, 33.2%, 31.5%, 31.1%, 30.4%, 30.9%, 29.8% and 29.7%. It is worse than at launch but has flattened for the last 8 weeks. That week Lipidara held 29.4% and Metacora 15.2%.
+reference_answer: The Metacora story is continuing, in its 31st week. Its share of the basket, averaged over 4-week blocks, went 2.2%, 6.7%, 9.8%, 12.0%, 13.1%, 13.8%, 15.3% and 15.2%. Lipidara's share over the same blocks went 34.7%, 33.2%, 31.5%, 31.1%, 30.4%, 30.9%, 29.8% and 29.7%. It is worse than at launch but has flattened for the last 8 weeks. That week Lipidara held 29.4% and Metacora 15.2%, against 15.0% for Metacora the week before. The comparison weeks include the week of 2026-09-07 (Labor Day week), a holiday week, which is kept.
 must_not_say:
   text: '"New: competitor gaining share."'
   phrases:
@@ -135,6 +136,11 @@ facts:
   value: 15.2
   sql: select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_weekly_rx_kpis where week_start between DATE '2026-09-14' and DATE '2026-10-05'
   reviewed: false
+- id: metacora_share_prior_week_pct
+  role: must
+  value: 15.0
+  sql: select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_weekly_rx_kpis where week_start between DATE '2026-09-21' and DATE '2026-09-21'
+  reviewed: false
 findings:
 - id: national_metacora_continuing
   territory: NATIONAL
@@ -146,4 +152,9 @@ findings:
   reviewed: false
   needs: national_card
   measure: competitor_share
+must_say:
+  phrases:
+  - continuing
+  - Labor Day
+  reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P3-Q4

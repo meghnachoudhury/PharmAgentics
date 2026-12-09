@@ -97,6 +97,8 @@ def brief_id(result: dict) -> str:
     if d := result.get("definition"):
         chosen = {k: d.get(k) for k in ("territories", "measure", "grain", "relative_to")}
         chosen["extra_comparisons"] = (d.get("comparison") or [])[1:]
+        if d.get("holiday_weeks", "keep") != "keep":  # the default leaves every existing brief id unchanged
+            chosen["holiday_weeks"] = d["holiday_weeks"]
         if chosen != {"territories": ["like_for_like"], "measure": ["trx"], "grain": ["national", "territory", "plan", "channel", "specialty"],
                       "relative_to": ["other_territories"], "extra_comparisons": []}:
             key += "|definition:" + json.dumps(chosen, sort_keys=True, separators=(",", ":"))  # a different definition is a different brief

@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agents" / "brand-briefing"))
 
+from deliberate_text import without_deliberate  # noqa: E402
 from pharmagentics.api import service  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not service.DB.is_file(), reason="Build local/pharmagentics.duckdb first")
@@ -32,7 +33,7 @@ def comparable(envelope: dict) -> dict:
     # brief-010: the frozen fixture predates the claim `labels` (the definition each claim was made under) and the one
     # Assumptions sentence "Holiday weeks are left out."; neither changes a number, a claim value or an evidence item.
     body["claims"] = [{k: v for k, v in c.items() if k != "labels"} for c in body["claims"]]
-    body["answer"] = body["answer"].replace(" Holiday weeks are left out.", "")
+    body["answer"] = without_deliberate(body["answer"])
     text = json.dumps(body, default=str)
     return json.loads(_mask_version(text))
 
@@ -49,6 +50,7 @@ def test_answer_unchanged():
 
     for question, expected in json.loads(FIXTURE.read_text(encoding="utf-8")).items():
         masked = json.loads(_mask_version(json.dumps(expected)))  # the fixture was frozen on another data version
+        masked["answer"] = without_deliberate(masked["answer"])
         assert comparable(answer(question)) == masked, question
 
 

@@ -264,6 +264,7 @@ export type TerritoriesCounted = "like_for_like" | "all_reportable" | "projected
 export type MeasureChoice = "trx" | "nbrx"  // the old "both" is ["trx", "nbrx"]
 export type GrainLevel = "national" | "territory" | "plan" | "channel" | "specialty"
 export type RelativeTo = "other_territories" | "national" | "none"
+export type HolidayWeeks = "keep" | "leave_out"  // brief-011 I10: one choice, not a list; the server's default is keep
 export type BriefDefinition = {
   first_week?: string | null  // ISO Monday; null: the question's weeks, else the latest closed week
   last_week?: string | null
@@ -272,6 +273,7 @@ export type BriefDefinition = {
   measure: MeasureChoice[]
   grain: GrainLevel[]
   relative_to: RelativeTo[]
+  holiday_weeks?: HolidayWeeks  // whether a holiday week among the comparison weeks stays (keep) or is left out; absent: keep
 }
 // What a question reader may propose: any field as one value or a list (a single value is a one-item list).
 type OneOrMany<T> = T | T[]
@@ -283,6 +285,7 @@ export type ProposedDefinition = {
   measure?: OneOrMany<MeasureChoice | "both"> | null
   grain?: OneOrMany<GrainLevel> | null
   relative_to?: OneOrMany<RelativeTo> | null
+  holiday_weeks?: HolidayWeeks | null
 }
 
 export type BriefingQuery = {
@@ -293,7 +296,7 @@ export type BriefingQuery = {
   week_end?: string | null  // brief-008: the last week of a multi-week period; absent for one week
   comparison?: Comparison | null
   question: string
-  definition?: BriefDefinition | null  // brief-010: the six selectors; the server's pre-selected values when absent
+  definition?: BriefDefinition | null  // brief-010: the seven selectors; the server's pre-selected values when absent
 }
 
 // brief-008 FR-008: a typed question read into a proposed scope for the form. Nothing runs on it.

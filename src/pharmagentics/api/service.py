@@ -220,7 +220,7 @@ def _matching_definition(expected: Definition, result: dict) -> None:
     if raw is None:
         return
     got = Definition.model_validate(raw)
-    fields = ("territories", "measure", "grain", "relative_to")
+    fields = ("territories", "measure", "grain", "relative_to", "holiday_weeks")
     if any(getattr(got, f) != getattr(expected, f) for f in fields) or got.extra_comparisons != expected.extra_comparisons:
         raise RuntimeError("The worker returned a different brief definition from the request.")
 
@@ -415,6 +415,7 @@ def validate_scope(proposal: dict, release: ReleaseContext, brand_id: str) -> di
 
 _NBRX = re.compile(r"\b(new patients?|new-to-brand|nbrx)\b", re.I)
 _PRE_LAUNCH = re.compile(r"\b(before (?:metacora|the competitor|competitor|the launch|launch)\b|pre-?launch)", re.I)
+_HOLIDAYS_OUT = re.compile(r"\b(?:without|excluding|exclude|leave out|ignore|skip)\s+(?:the\s+)?holiday weeks?\b", re.I)
 _TRX = re.compile(r"\b(trx|total prescriptions?|total scripts?)\b", re.I)
 
 
@@ -426,6 +427,8 @@ def _question_words(question: str) -> dict:
         out["measure"] = ["trx", "nbrx"] if _TRX.search(question) else ["nbrx"]
     if _PRE_LAUNCH.search(question):
         out["comparison"] = "pre_launch"
+    if _HOLIDAYS_OUT.search(question):
+        out["holiday_weeks"] = "leave_out"
     return out
 
 
@@ -453,6 +456,12 @@ def proposed_definition(first: str, last: str, comparison_weeks: int | None, pro
             fields[name] = values
         else:
             notes.append(f"The proposed {name.replace('_', ' ')} is not one the form offers, so it keeps its pre-selected value.")
+    holidays = words.get("holiday_weeks")
+    if holidays is not None:
+        if holidays in definitions.HOLIDAY_WEEKS:
+            fields["holiday_weeks"] = holidays
+        else:
+            notes.append("The proposed holiday weeks choice is not one the form offers, so it keeps its pre-selected value.")
     grain = words.get("grain")
     if grain is not None:
         if isinstance(grain, list) and grain and all(g in definitions.GRAINS for g in grain):

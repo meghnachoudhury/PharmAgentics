@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2026-09-14 to 2026-10-05: Where should the next dollar go?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R6) - the national change is context here; BXC-P4-Q2 carries it as a must fact, and this case is scored on its must-say phrases.
 period: weeks of 2026-09-14 to 2026-10-05
 anchor: No territory lapse, broad Metacora-era loss (Lipidara)
 definition:
@@ -40,7 +40,7 @@ eval_items:
 - EV-9.1
 facts:
 - id: national_change_pct
-  role: must
+  role: context
   value: -9.8
   sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2026-09-14' and DATE '2026-10-05' or week_start between DATE '2026-02-02' and DATE '2026-02-23') group by 1 having count(*) = 8 and count(*) filter (where health_status = 'PASS') = 8) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2026-09-14' and DATE '2026-10-05' and territory_id in (select territory_id from ok)) / 4.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2026-02-02' and DATE '2026-02-23' and territory_id in (select territory_id from ok)) / 4.0) - 1)
   reviewed: false

@@ -277,6 +277,8 @@ async def _run(question: str, plan: dict, order: list[str], spec: str, reviewed:
         "abstained": bool(run["abstained"]), "citations": citations,
         "sections": memo_sections_rendered(memo_sections, claims, index),
         "trajectory": {"tools": log.tools, "llm_calls": log.llm_calls, "tokens": log.tokens, "capped": capped,
+                       "planned_checks": sum(n.get("planned_checks", 0) for n in notes),
+                       "planned_checks_unrun": sum(len(n.get("unrun_checks") or []) for n in notes),
                        "revised": revised, "dropped_pieces": dropped, "stories": run["stories"], "notes": notes,
                        "manager_order": plan.get("manager_order"), "flagged": plan.get("flagged"),
                        "would_pause": record["would_pause"], "seconds": round(time.time() - started, 1),

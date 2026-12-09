@@ -106,3 +106,16 @@ def test_every_selector_takes_several_values_and_the_first_is_the_main_one():
     assert "Choose at least one measure." in picker
     assert "Choose each comparison once." in cmp_picker
     assert "proposedComparisons" in scope
+
+
+def test_the_holiday_weeks_selector_is_the_seventh_on_the_form():
+    """brief-011 I10: two radios with a note each, pre-selected Keep, typed, worded in the stored definition and proposable."""
+    api = (SRC / "agent" / "briefingApi.ts").read_text(encoding="utf-8")
+    picker = (SRC / "BriefDefinition.tsx").read_text(encoding="utf-8")
+    app = (SRC / "App.tsx").read_text(encoding="utf-8")
+    assert 'export type HolidayWeeks = "keep" | "leave_out"' in api and "holiday_weeks?: HolidayWeeks" in api and "holiday_weeks?: HolidayWeeks | null" in api
+    assert 'holiday_weeks: "keep"' in picker and '[["keep", "Keep"], ["leave_out", "Leave out"]]' in picker
+    assert "Holiday weeks in the comparison" in picker and 'type="radio"' in picker and "HOLIDAY_NOTES" in picker
+    assert '["Holiday weeks in the comparison", d.holiday_weeks === "leave_out" ? "left out" : "kept"]' in picker  # the stored definition, in words
+    assert "c.holiday_weeks === DEFAULT_CHOICES.holiday_weeks" in picker and 'choices.holiday_weeks = def.holiday_weeks' in picker
+    assert "definition:{...choices," in app  # the choice is part of what is submitted

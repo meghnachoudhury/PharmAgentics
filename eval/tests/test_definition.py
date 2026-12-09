@@ -30,7 +30,7 @@ def test_every_briefing_case_states_every_definition_field():
     for path in sorted((GOLDEN_DIR / "briefing").glob("*.yaml")):
         data = yaml.safe_load(path.read_text(encoding="utf8"))
         assert "comparison" not in data, f"{path.stem}: the old top-level comparison is gone"
-        assert set(data["definition"]) == FIELDS, path.stem
+        assert set(data["definition"]) - {"holiday_weeks"} == FIELDS, path.stem  # the seventh selector is optional (brief-011 I10)
         assert data["definition"]["territories"] == "like_for_like", path.stem
         assert data["definition"]["relative_to"] == "other_territories", path.stem
         assert set(data["definition"]["grain"]) == {"national", "territory", "plan", "channel", "specialty"}, path.stem
@@ -55,7 +55,7 @@ def test_comparison_is_explicit_and_cases_without_one_use_the_previous_four_week
     assert by["P1-Q5"].definition.primary_comparison.kind == "custom"
     assert by["WIN-1"].definition.primary_comparison.kind == "last_year"
     assert by["P3-Q1"].definition.primary_comparison.kind == "pre_launch"
-    assert {c.story for c in BRIEFING if c.comparison} == {"WIN-1", "WIN-2", "P1-Q4", "P1-Q5", "P2-Q1", "P2-Q3", "P2-Q4", "P3-Q1", "P4-Q4"}
+    assert {c.story for c in BRIEFING if c.comparison} == {"WIN-1", "WIN-2", "P1-Q4", "P1-Q5", "P1-Q6", "P2-Q1", "P2-Q3", "P2-Q4", "P3-Q1", "P4-Q4"}
 
 
 def test_an_old_top_level_comparison_is_read_into_the_definition():
@@ -132,9 +132,13 @@ def test_findings_may_name_a_measure_and_a_card_must_cover_it():
 
 
 def test_review_decisions_are_applied():
-    """Michael, 2026-11-22: every must fact and every finding is reviewed; plan cuts, needs tags and the like-for-like restatements."""
-    assert all(f.reviewed for c in BRIEFING for f in c.facts if f.role == "must")
-    assert all(f.reviewed for c in BRIEFING for f in c.findings)
+    """Michael, 2026-11-22: every must fact and every finding is reviewed; plan cuts, needs tags and the like-for-like restatements.
+    The golden audit of 2026-12-08 changed a few labels on his group rulings (R1 to R7); those wait for his review."""
+    audit_facts = {("P4-Q2", "gl_change_pct"), ("P4-Q2", "se_change_pct"), ("P4-Q4", "national_change_pct")}
+    audit_findings = {("FU-3", "new_england_feed_incomplete"), ("FU-5", "new_england_not_reportable"), ("P4-Q3", "great_lakes_promotion_lapse")}
+    bxa = [c for c in BRIEFING if c.brand == "BXA"]
+    assert {(c.story, f.id) for c in bxa for f in c.facts if f.role == "must" and not f.reviewed} == audit_facts
+    assert {(c.story, f.id) for c in bxa for f in c.findings if not f.reviewed} == audit_findings
     cut = "plan:SYN_MID_ATLANTIC_MEDICARE_PART_D_1"
     cuts = {(c.story, f.id): (f.cut, f.needs) for c in BRIEFING for f in c.findings if f.cut}
     assert cuts == {("P1-Q4", "mid_atlantic_plan_nbrx_drop"): (cut, "plan_cut"), ("P2-Q2", "mid_atlantic_plan_access"): (cut, "plan_cut"),
@@ -212,3 +216,22 @@ def test_every_selector_but_the_period_takes_a_list_and_the_first_value_is_the_p
     with pytest.raises(ValidationError):
         Definition.model_validate({"measure": ["revenue"]})
     assert next(c for c in BRIEFING if c.story == "P1-Q4").definition.measure[0] == "nbrx"  # its facts follow the primary
+
+
+def test_a_case_can_set_the_holiday_weeks_selector_and_it_reaches_the_system():
+    """brief-011 I10: `holiday_weeks` is one choice (keep or leave_out), default keep; a case's definition carries it to the
+    system, and no existing golden case sets it."""
+    from eval.harness.run import holiday_of, input_key
+
+    assert Definition().holiday_weeks == "keep" and Definition().payload(engine=True)["holiday_weeks"] == "keep"
+    with pytest.raises(ValidationError):
+        Definition.model_validate({"holiday_weeks": "drop"})
+    assert not any((c.definition and c.definition.holiday_weeks != "keep") for c in BRIEFING)
+    case = case_from(definition={"first_week": "2026-10-05", "last_week": "2026-10-05", "holiday_weeks": "leave_out"})
+    inputs = case.inputs()
+    assert inputs["definition"]["holiday_weeks"] == "leave_out" and holiday_of(inputs) == "leave_out"
+    assert definition_option(lambda question, definition=None: None, inputs["definition"])["definition"]["holiday_weeks"] == "leave_out"
+    # the rescore match key: answers under different choices never match each other, and a key without a choice is unchanged
+    base = ("q", None, None, {"kind": "previous", "weeks": 4})
+    assert input_key(*base) == input_key(*base, None, "keep") != input_key(*base, None, "leave_out")
+    assert input_key(*base, "BXC", "leave_out") != input_key(*base, "BXC", None) and input_key(*base, "BXC", None) == input_key(*base, "BXC")

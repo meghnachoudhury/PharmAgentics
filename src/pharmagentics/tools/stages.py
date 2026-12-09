@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 from . import queries as q
 from .brands import briefing_brand
-from .checks import access_events, check_competitor_national, launch_date
+from .checks import access_events, check_competitor_national, competitor_access_events, launch_date
 from .definition import Definition, labels as definition_labels
 from .lag_checks import national_ruled_out
 from .registry import Registry
@@ -56,9 +56,18 @@ def describe_comparison(c: Comparison | None, B: list[str]) -> str:
         if c.kind == "last_year":
             return f"the same weeks last year ({', '.join(B)})"
         if c.kind == "pre_launch":
-            return f"the four weeks before Metacora launched ({B[0]} to {B[-1]})"
-        return f"the weeks from {B[0]} to {B[-1]}"
-    return f"the {_NUMBER.get(len(B), 'several')} weeks before ({B[0]} to {B[-1]})"
+            return f"the {_NUMBER.get(len(B), 'several')} weeks before Metacora launched ({_span(B)})"
+        return f"the weeks from {B[0]} to {B[-1]}" if _contiguous(B) else f"the weeks {_span(B)}"
+    return f"the {_NUMBER.get(len(B), 'several')} weeks before ({_span(B)})"
+
+
+def _contiguous(B: list[str]) -> bool:
+    return all(q.shift(a, 1) == b for a, b in zip(B, B[1:]))
+
+
+def _span(B: list[str]) -> str:
+    """The weeks as a range when they are consecutive, else each one (a holiday week left out makes a hole)."""
+    return f"{B[0]} to {B[-1]}" if _contiguous(B) else ", ".join(B)
 
 
 _NUMBER = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
@@ -113,6 +122,11 @@ class Period:
     ok_extra: list[list[str]] = field(default_factory=list)  # per extra comparison: reportable in every week of period and extra weeks
     ok_base_extra: list[list[str]] = field(default_factory=list)  # per extra comparison: reportable in every extra comparison week
     material: dict = field(default_factory=dict)  # territory -> beyond its normal range on the comparison weeks (screen)
+    baseline_all: list[str] = field(default_factory=list)  # the comparison weeks as chosen, before any holiday week is left out (brief-011 I10)
+    holiday_in: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks among the comparison weeks (every comparison) that are kept
+    left_out: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks left out of the comparison weeks (holiday_weeks = leave_out)
+    screen_left_out: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks left out of the multi-week screen window (leave_out)
+    holiday_kept: dict = field(default_factory=dict)  # week -> holiday name: leave_out found no other week left, so the holiday weeks are kept
 
     @property
     def col(self) -> str:
@@ -138,6 +152,30 @@ class Period:
 
     def has(self, grain: str) -> bool:
         return self.definition.has(grain)
+
+
+def holiday_names(reg: Registry, weeks) -> dict[str, str]:
+    """The holiday or plan-year-reset weeks among `weeks`, with a reader's name for each: the calendar the period's own
+    calendar mode reads (`raw.calendar`: holiday_flag or plan_year_reset), so there is one definition of a holiday week."""
+    if not weeks:
+        return {}
+    rows = reg.rows(f"select week_start::varchar, holiday_name, plan_year_reset from raw.calendar where week_start in {q._dates(weeks)} "
+                    "and (holiday_flag = 1 or plan_year_reset = 1) order by 1")
+    return {w: _holiday_text(name, reset) for w, name, reset in rows}
+
+
+def _holiday_text(name: str | None, reset) -> str:
+    text = (name or "plan year reset").replace("_WEEK", "").replace("_", " ").title() + " week"
+    return text + (" (plan-year reset)" if reset and "Reset" not in text else "")
+
+
+def leave_out_holidays(reg: Registry, weeks: list[str]) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """(weeks kept, holiday weeks left out, holiday weeks kept anyway) for a comparison under `holiday_weeks = leave_out`
+    (brief-011 I10). A holiday week is left out whatever its source and the window is not extended to replace it; a
+    comparison that would be left with no weeks keeps them, and the brief says so."""
+    holidays = holiday_names(reg, weeks)
+    kept = [w for w in weeks if w not in holidays]
+    return (kept, holidays, {}) if kept else (list(weeks), {}, holidays)
 
 
 def resolve(reg: Registry, question: str, brand_id: str = "BXA", *, comparison: Comparison | None = None,
@@ -173,6 +211,19 @@ def resolve(reg: Registry, question: str, brand_id: str = "BXA", *, comparison: 
         return p
     if comparison is None:
         p.baseline = [w for w in (q.shift(W[0], -i) for i in range(BASELINE_WEEKS, 0, -1)) if w >= first]
+    p.baseline_all = list(p.baseline)
+    if d.holiday_weeks == "leave_out":  # brief-011 I10: every consumer reads the reduced weeks
+        p.baseline, left, kept = leave_out_holidays(reg, p.baseline)
+        p.left_out.update(left)
+        p.holiday_kept.update(kept)
+        reduced = []
+        for c, B in p.extra_baselines:
+            B, left, kept = leave_out_holidays(reg, B)
+            p.left_out.update(left)
+            p.holiday_kept.update(kept)
+            reduced.append((c, B))
+        p.extra_baselines = reduced
+    p.holiday_in = holiday_names(reg, sorted(set(p.baseline) | {w for _, B in p.extra_baselines for w in B}))  # kept, and named
     weeks = sorted(set(W) | set(p.baseline))
     previous = q.shift(W[-1], -1)
     extra_weeks = {w for _, B in p.extra_baselines for w in B}
@@ -553,6 +604,42 @@ def _series(reg, brand_id="BXA"):
     return s
 
 
+def normal_threshold(series: dict[str, float], W: list[str], flagged_cal: set[str]) -> float:
+    """How far a weekly series may move on the weeks `W` before the move is beyond its own normal noise: the larger of
+    the material change and NOISE_Z standard deviations of its four-week-ahead deviations over its last 60 regular
+    weeks, scaled to the length of the period. The territory screen's rule, one function so a plan is read the same way."""
+    hist = sorted(w for w in series if w < W[0] and w not in flagged_cal)[-60:]
+    devs = [series[w] / _mean([series[v] for v in hist[max(0, i - 4):i]]) - 1 for i, w in enumerate(hist) if i >= 4]
+    sigma = max(statistics.pstdev(devs), 0.04) if len(devs) > 8 else 0.08
+    return max(MATERIAL_CHANGE, NOISE_Z * sigma / min(len(W), 3) ** 0.5)
+
+
+def plan_within_normal_range(reg: Registry, brand_id: str, W: list[str], B: list[str], territory: str, plan: str) -> bool:
+    """The territory screen's materiality rule on one plan's reportable TRx (the brief's comparison weeks): the plan
+    is within its normal range unless its change reaches its own threshold (`normal_threshold`) and differs from the
+    territory's other plans by MATERIAL_GAP. A plan with no comparison weeks or no history is within range (nothing to
+    credit). No claims."""
+    if not (W and B):
+        return True
+    rows = reg.rows(f"select plan_id, week_start::varchar, sum(trx) from {q.RX} where product_id = '{brand_id}' "
+                    f"and territory_id = '{territory}' group by 1, 2")
+    plans: dict[str, dict[str, float]] = {}
+    for pid, w, x in rows:
+        plans.setdefault(pid, {})[w] = float(x)
+    own = plans.get(plan)
+    if not own or not all(w in own for w in [*W, *B]):
+        return True
+    others = [s for k, s in plans.items() if k != plan and all(w in s for w in [*W, *B])]
+    now, then = _mean([own[w] for w in W]), _mean([own[w] for w in B])
+    if not then:
+        return True
+    change = now / then - 1
+    peers_now, peers_then = sum(_mean([s[w] for w in W]) for s in others), sum(_mean([s[w] for w in B]) for s in others)
+    gap = change - (peers_now / peers_then - 1) if peers_then else 0.0
+    flagged_cal = {w for (w,) in reg.rows("select week_start::varchar from raw.calendar where holiday_flag = 1 or plan_year_reset = 1")}
+    return not (abs(change) >= normal_threshold(own, W, flagged_cal) and abs(gap) >= MATERIAL_GAP)
+
+
 def screen(reg: Registry, p: Period, details: dict | None = None):
     """Territories whose change is beyond their own normal noise and beyond their peers' change.
     `details`, when given, receives each screened territory's change, gap and threshold."""
@@ -570,10 +657,7 @@ def screen(reg: Registry, p: Period, details: dict | None = None):
         peers_x = sum(_mean([series[o][w] for w in W]) for o in ok if o != t)
         peers_b = sum(_mean([series[o][w] for w in B]) for o in ok if o != t)
         change, gap = x / b - 1, x / b - peers_x / peers_b if peers_b else 0
-        hist = sorted(w for w in series[t] if w < W[0] and w not in flagged_cal)[-60:]
-        devs = [series[t][w] / _mean([series[t][p] for p in hist[max(0, i - 4):i]]) - 1 for i, w in enumerate(hist) if i >= 4]
-        sigma = max(statistics.pstdev(devs), 0.04) if len(devs) > 8 else 0.08
-        threshold = max(MATERIAL_CHANGE, NOISE_Z * sigma / min(len(W), 3) ** 0.5)
+        threshold = normal_threshold(series[t], W, flagged_cal)
         material = abs(change) >= threshold and abs(gap) >= MATERIAL_GAP
         p.material[t] = material
         if details is not None:
@@ -583,12 +667,16 @@ def screen(reg: Registry, p: Period, details: dict | None = None):
         else:
             quiet.append(t)
     if (not focus or focus == "NATIONAL") and p.has("plan"):
-        for e in access_events(reg, None, W, brand_id=p.brand_id):
-            t = e["territory"]
+        rival_events = competitor_access_events(reg, None, W, brand_id=p.brand_id)  # competitive intelligence (brief-010 FR-001a)
+        for e in [*access_events(reg, None, W, brand_id=p.brand_id), *rival_events]:
+            t, rival = e["territory"], "product" in e
             if t in ok and not any(s["territory"] == t for s in found) and B:
                 plan_change = reg.scalar(q.pct_change(q.mean_weekly(W, plan=e["plan"], product=p.brand_id), q.mean_weekly(B, plan=e["plan"], product=p.brand_id)))
+                if rival and plan_change is not None and not (plan_change > 0 if e["restricted"] else plan_change < 0):
+                    continue  # a competitor's move counts when the plan's TRx runs the way it would push it
                 if plan_change is not None and abs(plan_change) >= 15:
-                    found.append({"territory": t, "kind": "plan", "impact": abs(reg.scalar(q.mean_weekly(W, plan=e["plan"], product=p.brand_id)) - reg.scalar(q.mean_weekly(B, plan=e["plan"], product=p.brand_id))), "plan": e["plan"]})
+                    found.append({"territory": t, "kind": "plan", "impact": abs(reg.scalar(q.mean_weekly(W, plan=e["plan"], product=p.brand_id)) - reg.scalar(q.mean_weekly(B, plan=e["plan"], product=p.brand_id))), "plan": e["plan"],
+                                  **({"competitor": True} if rival else {})})
                     quiet = [x for x in quiet if x != t]
     found.sort(key=lambda s: -s["impact"])
     return found, quiet
@@ -632,8 +720,12 @@ def screen_weeks(reg: Registry, p: Period, series: dict | None = None) -> list[s
     every like-for-like territory reports. The Assumptions state these weeks whenever they differ (assumptions first)."""
     if p.comparison is None and len(p.requested) > 1:
         series = series if series is not None else _series(reg, p.brand_id)
-        preceding = (q.shift(p.requested[0], -i) for i in range(min(len(p.requested), 13), 0, -1))
-        return [w for w in preceding if w >= p.first and all(w in series[t] for t in p.ok)]
+        preceding = [w for w in (q.shift(p.requested[0], -i) for i in range(min(len(p.requested), 13), 0, -1))
+                     if w >= p.first and all(w in series[t] for t in p.ok)]
+        if p.definition.holiday_weeks == "leave_out":  # the same reduced set as the comparison weeks (brief-011 I10)
+            preceding, left, _ = leave_out_holidays(reg, preceding)
+            p.screen_left_out.update(left)
+        return preceding
     return list(p.baseline)
 
 
@@ -802,7 +894,15 @@ def national_reading(reg: Registry, p: Period, story_checks, comp: dict | None =
         reading["trx_pct"] = kpi["pct"]
     reading["holiday"] = holiday_effect(reg, p)
     reading["ruled_out"] = [] if p.calendar else national_ruled_out(story_checks)  # a calendar week opens no story, so no driver was tested
+    reading["data_ruled_out"] = national_data_ruled_out(p)
     return reading
+
+
+def national_data_ruled_out(p: Period) -> bool:
+    """brief-011 I9: `data` is ruled out on a national card only when every territory's feed passed the gate in every week
+    compared (the period, the comparison weeks and each extra comparison): the like-for-like set is every territory. One
+    withheld territory leaves it not ruled out, and the brief prints which."""
+    return bool(p.terrs) and all(t in p.ok and all(t in ok for ok in p.ok_extra) for t in p.terrs)
 
 
 def competitor_status(reg: Registry, p: Period, lead: str = "Competitor Metacora", facts: dict | None = None) -> str | None:

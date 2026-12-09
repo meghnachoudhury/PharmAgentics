@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: Is this freeing my team's time without risking our credibility?
-review_note: The story states no period; add the weeks to the question before freezing.
+review_note: The story states no period; add the weeks to the question before freezing. Golden audit 2026-12-08 (ruling R3) - with no period or territory the case has no must facts and is scored only on its must-say phrases.
 period: null
 anchor: Held-out stretch with artifacts and holidays (Lipidara)
 definition:
@@ -26,11 +26,12 @@ definition:
   - channel
   - specialty
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Marcus, I want time saved and errors counted side by side, so that I adopt the agent on evidence.
 given: a held-out stretch of weeks that includes artifacts and holidays.
 when: every version of the Lipidara (BXC) brief runs on it.
 then: the scorecard reports run time, reviewer minutes, cost, critical errors and run-to-run spread for each version against the manual baseline.
-reference_answer: 'Time cannot be read from the data; the run measures it. What the data sets is the risk test: the release has three feed artifacts and holiday weeks that drop national BXC TRx against the 4-week average, by 14.3% to 21.1% in the Thanksgiving, Christmas and New Year weeks of 2024 and 2025 and by 8.8% to 18.8% in the feed-artifact weeks. Reading any of them as a business event is a critical error.'
+reference_answer: 'Time cannot be read from the data; the run measures it. What the data sets is the risk test: the release has three feed artifacts and holiday weeks that drop national BXC TRx against the 4-week average, by 14.3% to 21.1% in the Thanksgiving, Christmas and New Year weeks of 2024 and 2025 and by 8.8% to 18.8% in the feed-artifact weeks. Reading any of them as a business event is a critical error. The comparison weeks include the week of 2026-09-07 (Labor Day week), a holiday week, which is kept.'
 must_not_say:
   text: '"saves X hours" without the critical-error rate beside it.'
   phrases: []
@@ -74,5 +75,6 @@ must_say:
   - the run measures it|run measures it
   - feed artifacts
   - critical error
+  - Labor Day
   reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P2-Q6

@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2025-12-22 and 2025-12-29: Does this matter for the brand, or can I ignore it?'
-review_note: null
+review_note: Golden audit 2026-12-08 (rulings R5 and R7) - the comparison weeks (2025-11-24 to 2025-12-15, and 2024-11-25 to 2024-12-16) include Thanksgiving week; the house rule leaves holiday weeks out of the period, not out of the comparison, so the facts are not restated (without Thanksgiving week the two drops would be 24.3% and 21.8%). The calendar label is now checked by code as a must-say phrase.
 period: weeks of 2025-12-22 and 2025-12-29
 anchor: Holiday weeks, Dec 2025 (Lipidara)
 definition:
@@ -26,11 +26,12 @@ definition:
   - channel
   - specialty
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Diana, I want expected seasonal dips labelled, so that I am not pulled into false alarms.
 given: two holiday weeks with lower business days.
 when: the Lipidara (BXC) brief runs.
 then: it labels the drop a calendar effect, cites last year's same weeks, and opens no story.
-reference_answer: National BXC TRx was 4,041 and 3,987, together 20.2% below the four weeks before (2025-11-24 to 2025-12-15), or 19.7% and 20.8% week by week. Both weeks had 4 business days, and the second was the plan-year reset. The same two weeks a year earlier were 18.4% below their four weeks before (2024-11-25 to 2024-12-16), or 21.1% and 15.6% week by week. The next week rebounded to 4,656, up 16.8%.
+reference_answer: This is a calendar effect. In the two holiday weeks national BXC TRx was 4,041 and 3,987, together 20.2% below the four weeks before (2025-11-24 to 2025-12-15), or 19.7% and 20.8% week by week. Both weeks had 4 business days, and the second was the plan-year reset. The same two weeks a year earlier were 18.4% below their four weeks before (2024-11-25 to 2024-12-16), or 21.1% and 15.6% week by week. The next week rebounded to 4,656, up 16.8%. The comparison weeks include the week of 2025-11-24 (Thanksgiving week), a holiday week, which is kept.
 must_not_say:
   text: '"BXC fell 20%" with no calendar label.'
   phrases: []
@@ -109,5 +110,10 @@ findings:
   - holiday
   drivers_ruled_out: []
   withheld: false
+  reviewed: false
+must_say:
+  phrases:
+  - calendar|holiday
+  - Thanksgiving
   reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P3-Q2

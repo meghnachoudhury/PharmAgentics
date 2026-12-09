@@ -50,6 +50,27 @@ def access_events(reg: Registry, terr: str | None, weeks, brand_id: str = "BXA")
     return [dict(plan=r[0], territory=r[1], channel=r[2], month=r[3], restricted=bool(r[4])) for r in reg.rows(sql)]
 
 
+def competitor_access_events(reg: Registry, terr: str | None, weeks, brand_id: str = "BXA") -> list[dict]:
+    """Formulary moves by the other products on a plan in the months of `weeks` (competitive intelligence): a tier,
+    prior authorization or step therapy change on a plan the product covered in both months. A product's first or
+    dropped coverage is a market entry or exit, which the competitor check reads, so it is not a move here. The
+    governed access table holds every product's row per plan, so no product id is named: any product other than the
+    brief's own counts. Each event carries `product` and `restricted` (the competitor's coverage got tighter)."""
+    brand_id = briefing_brand(brand_id)
+    months = sorted({w[:7] + "-01" for w in weeks})
+    sql = f"""
+    with a as (select plan_id, territory_id, payer_channel, product_id, month, formulary_tier t, prior_authorization pa,
+        step_therapy st, covered c, lag(formulary_tier) over w pt, lag(prior_authorization) over w ppa,
+        lag(step_therapy) over w pst, lag(covered) over w pc
+      from raw.access_status_monthly where product_id <> '{brand_id}' window w as (partition by plan_id, product_id order by month))
+    select plan_id, territory_id, payer_channel, month::varchar, product_id, t > pt or pa > ppa or st > pst as restricted
+    from a where pt is not null and c = 1 and pc = 1 and (t <> pt or pa <> ppa or st <> pst)
+      and month in ({",".join(f"DATE '{m}'" for m in months)})"""
+    if terr and terr != "NATIONAL":
+        sql += f" and territory_id = '{terr}'"
+    return [dict(plan=r[0], territory=r[1], channel=r[2], month=r[3], product=r[4], restricted=bool(r[5])) for r in reg.rows(sql)]
+
+
 def check_access(reg: Registry, terr: str, W, B, brand_id: str = "BXA", *, pct_format: str = "pct1") -> Check:
     events = access_events(reg, terr, W, brand_id=brand_id)
     if not events:

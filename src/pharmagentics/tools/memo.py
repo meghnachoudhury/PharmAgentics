@@ -511,16 +511,17 @@ def assumptions(p, proj: Projection | None, restated: bool = False, *, reg: Regi
     at most five items (brief-008 FR-004)."""
     source = "the brief's default rule" if p.comparison is None else p.baseline_source
     fewer = (f" The release starts on {p.first}, so fewer weeks exist."
-             if p.comparison is None and p.baseline and len(p.baseline) < stages.BASELINE_WEEKS else "")
+             if p.comparison is None and (chosen := p.baseline_all or p.baseline) and len(chosen) < stages.BASELINE_WEEKS else "")
     screened = stages.screen_weeks(reg, p) if reg is not None and p.has("territory") else p.baseline
     screen = (f" Material-change screen: {screened[0]} to {screened[-1]}."
               if screened and screened != list(p.baseline) else "")
-    lines = ["Assumptions:", f"- Comparison weeks: {comparison_text(p)}. Source: {source}.{fewer}{screen}"]
+    lines = ["Assumptions:", f"- Comparison weeks: {comparison_text(p)}. Source: {source}.{fewer}{screen}{holiday_sentence(p)}"]
     lines.append("- Like for like: changes use only territories whose feed passed the gate in every week compared. "
                  "Withheld cuts are left out of every change and story, and never read as zero demand."
-                 + (" Calendar weeks are left out of the stories." if p.calendar_note else " Holiday weeks are left out.")
+                 + (" Calendar weeks are left out of the stories." if p.calendar_note else f" {definition.PERIOD_HOLIDAYS}")
                  + (" A restatement is reported when the restated week is inside the period or the restatement was published inside it."
                     if restated else "")
+                 + national_data_sentence(p)
                  + (" Source: the feed gate and the vendor's restatement record." if restated else " Source: the feed gate.")
                  + (f" {changed}" if (changed := definition.assumption_sentence(p.definition)) else ""))
     marked = [r.territory for r in proj.rows if r.basis != "observed"] if proj else []
@@ -535,8 +536,57 @@ def assumptions(p, proj: Projection | None, restated: bool = False, *, reg: Regi
     lines.append("- Drivers: the checks evaluate the same week and delays of one and two weeks. "
                  "A supported timing requires activity to move with reportable TRx. Monthly access data cannot identify a weekly lag. "
                  "Promotion: controls first, then comparable territories."
-                 + (f" {rival}" if rival else ""))
+                 + (f" {rival}" if rival else "")
+                 + (competitor_access_sentence(reg, p) if reg is not None else ""))
     return lines
+
+
+def holiday_sentence(p) -> str:
+    """brief-011 I10: the holiday weeks among the comparison weeks. By default they are kept as the analyst stated them, and
+    each is named; under `holiday_weeks = leave_out` each week left out is named and the window is not extended, or, when no
+    other week would remain, the holiday weeks are kept and said to be. Empty when the comparison holds no holiday week."""
+    def each(weeks: dict) -> str:
+        return " and ".join(f"{w} ({name})" for w, name in sorted(weeks.items()))
+    screen = (f" The material-change screen leaves out the holiday weeks {', '.join(f'{w} ({n})' for w, n in sorted(p.screen_left_out.items()))}."
+              if p.screen_left_out else "")
+    if p.left_out:
+        return f" Left out of the comparison as holiday weeks: {', '.join(f'{w} ({n})' for w, n in sorted(p.left_out.items()))}; the window is not extended.{screen}"
+    if p.holiday_kept:
+        return f" Every comparison week is a holiday week ({each(p.holiday_kept)}), so they are kept.{screen}"
+    if p.holiday_in:
+        one = len(p.holiday_in) == 1
+        return f" The comparison weeks include {each(p.holiday_in)}, {'a holiday week' if one else 'holiday weeks'}; {'it is' if one else 'they are'} kept."
+    return screen
+
+
+def national_data_sentence(p) -> str:
+    """brief-011 I8: the national card's data verdict, from the same like-for-like set the line states. Empty without the national grain."""
+    if not p.has("national") or not p.terrs:
+        return ""
+    if stages.national_data_ruled_out(p):
+        return " National data: ruled out, every territory passed."
+    held = [q.name(t) for t in p.terrs if not (t in p.ok and all(t in ok for ok in p.ok_extra))]
+    return f" National data: not ruled out, {', '.join(held)} did not pass."
+
+
+MOST_CI_EVENTS = 2  # competitor moves the Assumptions name; a brief with more says so in words
+
+
+def competitor_access_sentence(reg: Registry, p) -> str:
+    """brief-011 I7: another product's formulary move on a plan in or just before the period is permitted context,
+    labelled competitive intelligence; it opens that plan's cut, and the plan is credited a driver only when its own change
+    is beyond its normal range. Names each move. Empty when no plan carries one (or the brief leaves plans out)."""
+    if not (p.has("plan") and p.weeks and p.baseline) or p.calendar:
+        return ""
+    shifted = [q.shift(w, -lag) for lag in (0, 1, 2) for w in p.weeks]
+    events = sorted({(e["territory"], e["plan"], e["product"], e["month"], e["restricted"])
+                     for e in checks.competitor_access_events(reg, None, shifted, brand_id=p.brand_id) if e["territory"] in p.ok})
+    if not events:
+        return ""
+    named = [f"{PRODUCTS.get(prod, prod)}'s formulary position on the {splits.readable(plan)} in {q.name(terr)} "
+             f"{'tightened' if tight else 'eased'} effective {month}" for terr, plan, prod, month, tight in events[:MOST_CI_EVENTS]]
+    more = " and other plans" if len(events) > MOST_CI_EVENTS else ""
+    return f" Competitive intelligence: {'; '.join(named)}{more}. Context only: a plan is credited beyond its own normal range."
 
 
 def scope_line(p, proj: Projection | None = None) -> str:
@@ -887,6 +937,8 @@ def competitor_card(p, facts: dict) -> dict:
     check = facts.get("check") if facts.get("bxe") else None
     supported, ruled_out = driver_calls([check] if check else [])
     ruled_out += [x for x in facts.get("ruled_out") or [] if x not in ruled_out]  # access, promotion, supply: no story territory has it
+    if facts.get("data_ruled_out") and "data" not in ruled_out:  # brief-011 I9: every territory's feed passed in every week compared
+        ruled_out.append("data")
     checked = (["competitor"] if check else []) + [r for r in ruled_out if r != "competitor"]
     if holiday:
         supported, checked = ["holiday", *supported], ["holiday", *checked]
@@ -922,15 +974,20 @@ def cut_checks(reg: Registry, p, territory: str, plan: str, checks=None) -> list
     the plan (an access change on this plan, lined up with its TRx). Data, promotion, supply and competitor have no
     plan scope, so the card reuses the territory's verdicts. `checks` are the story's, when it ran them; otherwise
     the same checks run here."""
-    from .lag_checks import check_access, run_checks
+    from .lag_checks import check_access, check_competitor_access, run_checks
 
     complete = bool(checks) and {c.driver for c in checks} >= set(_DRIVER_ORDER)
     own = list(checks) if complete else run_checks(reg, territory, p.weeks, p.baseline, brand_id=p.brand_id,
                                                     use_selected_baseline=p.comparison is not None)
     with reg.under(measure="trx"):  # the access check reads TRx whatever the primary measure
         access = check_access(reg, territory, p.weeks, p.baseline, plan=plan, brand_id=p.brand_id)
+        rival = check_competitor_access(reg, territory, p.weeks, p.baseline, plan=plan, brand_id=p.brand_id)
     by = {c.driver: stages.credit_rule(reg, p, territory, c) for c in own}  # the territory's verdicts, under its range
     by["access"] = access  # checked on the plan's own TRx
+    if rival is not None:  # a competitor's formulary move on this plan: competitive intelligence, read on the plan's TRx
+        base = by.get("competitor")
+        text = rival.text + (" " + base.text if base is not None and base.verdict == "supported" else "")
+        by["competitor"] = stages.credit_rule(reg, p, territory, replace(rival, text=text))  # the range rule applies as to any competitor driver
     return [by[d] for d in _DRIVER_ORDER if d in by]
 
 
@@ -968,12 +1025,23 @@ def cut_block(reg: Registry, p, cut: dict, checks=None) -> StoryBlock:
     for i, m in enumerate(figures["measures"]):
         lead = f"{name} in {where}: {p.brand_id} {m['label']}" if i == 0 else m["label"][:1].upper() + m["label"][1:]
         lines.append(f"{lead} averaged {m['after']} a week on the comparison weeks against {m['before']} before ({m['word']} {m['pct']}).")
+    for c in done:  # a competitor's move is labelled competitive intelligence on the card itself (brief-010 FR-001a)
+        if c.driver == "competitor" and (c.detail or {}).get("competitive_intelligence") and c.verdict in ("supported", stages.IN_RANGE):
+            lines.append(f"Competitive intelligence: {PRODUCTS.get(c.detail['product'], c.detail['product'])} changed its formulary position "
+                         f"on this plan, effective {c.detail['month']}"
+                         + ("." if c.verdict == "supported" else "; the plan's change is inside its normal range, so it is not credited as a driver."))
     level, lead = confidence(done)
-    lines.append(stages.in_range_closing(territory) if stages.in_range(done) and level == "Low" else
+    plan_range = any(c.verdict == stages.IN_RANGE and (c.detail or {}).get("plan_level") for c in done)
+    lines.append("Confidence: Low. No driver is named: the plan moved within its normal range, so there is no change to explain."
+                 if plan_range and level == "Low" and not any(c.verdict == stages.IN_RANGE and not (c.detail or {}).get("plan_level") for c in done) else
+                 stages.in_range_closing(territory) if stages.in_range(done) and level == "Low" else
                  f"Confidence: {level}. Unresolved, investigate next. No driver is named." if level == "Low" else
                  f"Confidence: {level}. {'Leading driver' if level == 'High' else 'Candidate drivers'}: {lead}.")
     detail = ["Checked for this plan, in this order:"] + [f"- {c.text}" for c in done]
-    detail.append(f"Data, promotion, supply and competitor have no plan-level test, so they carry the {where} verdicts.")
+    rivals = any(c.driver == "competitor" and (c.detail or {}).get("competitive_intelligence") for c in done)
+    detail.append(f"Data, promotion, supply and competitor have no plan-level test, so they carry the {where} verdicts." if not rivals else
+                  f"Data, promotion and supply have no plan-level test, so they carry the {where} verdicts. "
+                  "Competitor is read on the plan's own TRx against another product's formulary move.")
     return StoryBlock(f"cut:{plan}", f"{name} in {where}", lines, card=card, detail=detail)
 
 

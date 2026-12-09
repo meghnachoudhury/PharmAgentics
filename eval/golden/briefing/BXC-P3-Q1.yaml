@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2026-04-27: What changed this week that I need to know about?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R4) - no fact in the case tests promotion, so it leaves the ruled-out list.
 period: week of 2026-04-27
 anchor: Metacora at 8 weeks, 2026-04-27 (Lipidara)
 definition:
@@ -77,7 +77,6 @@ findings:
   - competitor
   drivers_ruled_out:
   - access
-  - promotion
   - supply
   withheld: false
   reviewed: false

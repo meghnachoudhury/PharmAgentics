@@ -1,8 +1,9 @@
 """The brief definition (brief-010 FR-000a to FR-000e): the choices a brief is built from, stated before it is built.
 
-Six selectors: the period (first and last week), the comparison, which territories a national figure counts, the
-measure (TRx and/or NBRx), the grain (which levels get figures, stories and splits) and what a territory story's
-change is set against. Every selector except the period takes a list of one or more values; the first is the
+Seven selectors: the period (first and last week), the comparison, which territories a national figure counts, the
+measure (TRx and/or NBRx), the grain (which levels get figures, stories and splits), what a territory story's
+change is set against and how holiday weeks inside the comparison weeks are treated (kept as stated, or left out;
+brief-011 I10). Every selector except the period and the holiday weeks takes a list of one or more values; the first is the
 primary. The primary drives the stories, the cards and the direction a finding is scored against; each extra value
 adds labelled figures beside the primary, never a second set of stories. A single value, a bare string or object
 (and the string "both" for the measure) is read as a list. The pre-selected definition (one value each, the house
@@ -27,6 +28,7 @@ GRAINS: tuple[str, ...] = ("national", "territory", "plan", "channel", "specialt
 TERRITORIES = ("like_for_like", "all_reportable", "projected")
 MEASURES = ("trx", "nbrx")
 RELATIVE = ("other_territories", "national", "none")
+HOLIDAY_WEEKS = ("keep", "leave_out")
 
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
                  9: "nine", 10: "ten", 11: "eleven", 12: "twelve", 13: "thirteen"}
@@ -66,7 +68,15 @@ class Definition(BaseModel):
     measure: list[Literal["trx", "nbrx"]] = Field(default_factory=lambda: ["trx"])
     grain: list[Grain] = Field(default_factory=lambda: list(GRAINS))
     relative_to: list[Literal["other_territories", "national", "none"]] = Field(default_factory=lambda: ["other_territories"])
+    holiday_weeks: Literal["keep", "leave_out"] = "keep"  # brief-011 I10: the comparison weeks as stated, or without their holiday weeks
 
+    @field_validator("holiday_weeks", mode="before")
+    @classmethod
+    def _holiday_one(cls, value):
+        """A single choice, not a list; a one-item list is read as its item and null as the default."""
+        if value is None or value == []:
+            return "keep"
+        return value[0] if isinstance(value, (list, tuple)) and len(value) == 1 else value
     @field_validator("first_week", "last_week", mode="before")
     @classmethod
     def _as_text(cls, value):
@@ -171,7 +181,8 @@ class Definition(BaseModel):
 
     @property
     def is_pre_selected(self) -> bool:
-        return (self.territories, self.measure, self.relative_to, self.grain) == (["like_for_like"], ["trx"], ["other_territories"], list(GRAINS))
+        return ((self.territories, self.measure, self.relative_to, self.grain, self.holiday_weeks)
+                == (["like_for_like"], ["trx"], ["other_territories"], list(GRAINS), "keep"))
 
     def validate_release(self, first: str, latest: str, available: set[str] | None = None) -> None:
         """Raise ValueError when a chosen week is not a reporting week of the release."""
@@ -220,6 +231,11 @@ MEASURE_SHORT = {"trx": "TRx", "nbrx": "new patients (NBRx)"}
 RELATIVE_NAMES = {"other_territories": "the other territories", "national": "the national change",
                   "none": "nothing, each is stated alone"}
 RELATIVE_SHORT = {"other_territories": "the other territories", "national": "national", "none": "nothing"}
+HOLIDAY_WORDS = {"keep": "Holiday weeks in the comparison weeks: kept, as stated.",
+                 "leave_out": "Holiday weeks in the comparison weeks: left out, and the window is not extended."}
+
+
+PERIOD_HOLIDAYS = "Holiday weeks in the period are left out of the stories."  # about the period, not the comparison weeks
 
 
 def territory_words(d: Definition) -> str:
@@ -249,7 +265,8 @@ def words(d: Definition, launch: str | None = None) -> list[str]:
         out.append(f"Period: the week of {d.first_week}." if last == d.first_week else f"Period: the weeks {d.first_week} to {last}.")
     names = [comparison_words(c, launch) for c in d.comparison] or [comparison_words(None)]
     out.append(f"Comparison: {names[0]}." + (f" Also shown against {_names(names[1:])}." if len(names) > 1 else ""))
-    out.append("Holiday weeks are left out.")
+    out.append(PERIOD_HOLIDAYS)
+    out.append(HOLIDAY_WORDS[d.holiday_weeks])
     out += [territory_words(d), measure_words(d.measure), grain_words(d), relative_words(d.relative_to)]
     return out
 
@@ -277,6 +294,8 @@ def changed_words(d: Definition) -> list[str]:
         out.append(grain_words(d))
     if d.relative_to != base.relative_to:
         out.append(relative_words(d.relative_to))
+    if d.holiday_weeks != base.holiday_weeks:
+        out.append(HOLIDAY_WORDS[d.holiday_weeks])
     return out
 
 
@@ -293,6 +312,8 @@ def assumption_sentence(d: Definition) -> str | None:
         parts.append("levels " + _names(list(d.grain)))
     if d.relative_to != base.relative_to:
         parts.append("territory changes set against " + _names([RELATIVE_SHORT[v] for v in d.relative_to]))
+    if d.holiday_weeks != base.holiday_weeks:
+        parts.append("holiday weeks in the comparison left out")
     if d.extra_comparisons:
         parts.append("also compared with " + _names([comparison_words(c) for c in d.extra_comparisons]))
     return ("Brief definition, changed from the pre-selected values: " + "; ".join(parts) + ".") if parts else None

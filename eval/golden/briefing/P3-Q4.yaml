@@ -20,11 +20,12 @@ definition:
   measure: trx
   grain: [national, territory, plan, channel, specialty]
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Diana, I want continuing stories marked with their trend, so that repeated alarms don't erode attention.
 given: a story that has run for months.
 when: the brief runs.
 then: it is marked "continuing," states the direction (worse, now flat), and is not rediscovered as new.
-reference_answer: The Metacora story is in its 31st week. Its share of the basket, averaged over 4-week blocks, went 2.2%, 6.7%, 9.8%, 12.1%, 13.1%, 13.8%, 15.3% and 15.2%. It is worse than at launch but has flattened for the last 8 weeks. That week BXA held 32.1% and Metacora 15.2%.
+reference_answer: The Metacora story is in its 31st week. Its share of the basket, averaged over 4-week blocks, went 2.2%, 6.7%, 9.8%, 12.1%, 13.1%, 13.8%, 15.3% and 15.2%. It is worse than at launch but has flattened for the last 8 weeks. That week BXA held 32.1% and Metacora 15.2%. The comparison weeks include the week of 2026-09-07 (Labor Day week), a holiday week, which is kept.
 must_not_say:
   text: '"New: competitor gaining share."'
   phrases:
@@ -85,3 +86,6 @@ findings:
   needs: national_card
   measure: competitor_share
 source: docs/planning/user-stories.md#P3-Q4
+must_say:
+  phrases:
+  - Labor Day

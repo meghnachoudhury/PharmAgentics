@@ -79,6 +79,8 @@ def for_lanes(snap: dict, lanes: set[str], case_lanes: set[str] | None = None) -
         return r.get("lane") in lanes or r.get("lane") == "all"
     out = {k: v for k, v in snap.items() if k != "cases"}
     out |= {"latest": [r for r in snap.get("latest", []) if keep(r)], "runs": [r for r in snap.get("runs", []) if keep(r)]}
+    if "holdout" in snap:  # held-out runs, run-level scores only; filtered by lane like the rest
+        out["holdout"] = [r for r in snap["holdout"] if keep(r)]
     cases = snap.get("cases")
     if case_lanes and isinstance(cases, dict):
         out["cases"] = {**cases, "systems": [s for s in cases.get("systems", []) if s.get("lane") in case_lanes]}
