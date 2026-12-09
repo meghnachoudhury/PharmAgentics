@@ -34,6 +34,15 @@ class Fact(BaseModel):
     tolerance: float | None = None  # relative, for values the source states roughly; None = stated precision
     reviewed: bool = True  # agent drafts write false until a person reviews them
     needs: Needs | None = None  # core-011 FR-018: a capability a system may lack; None = any system can state it
+    territory: str | None = None  # core-011 FR-022: where the brief should state it: a territory ID, NATIONAL, or ANY (no
+    # single home). None = derive it from the fact's SQL (`derive_territory`); a fact it cannot be derived for is not anchored
+
+    @field_validator("territory")
+    @classmethod
+    def _known_territory(cls, value: str | None) -> str | None:
+        if value is not None and value != "ANY" and value not in TERRITORY_NAMES:
+            raise ValueError(f"territory must be ANY or one of {', '.join(TERRITORY_NAMES)}, not {value!r}")
+        return value
 
 
 Driver = Literal["access", "promotion", "supply", "competitor", "data", "holiday", "none"]
@@ -233,6 +242,44 @@ class FollowUp(BaseModel):
 
 
 
+_TERRITORY_IS = re.compile(r"\bterritory_id\s*=\s*'(\w+)'", re.I)
+_TERRITORY_IN = re.compile(r"\bterritory_id\s+in\s*\(([^)]*)\)", re.I)
+_TERRITORY_NOT = re.compile(r"\bterritory_id\s*(?:<>|!=)|\bterritory_id\s+not\s+in\b", re.I)
+_PLAN_IS = re.compile(r"\bplan_id\s*=\s*'(\w+)'", re.I)
+
+
+def derive_territory(sql: str) -> str | None:
+    """The territory a fact's SQL is about (core-011 FR-022): the one territory it names (`territory_id = 'X'`, or a plan
+    `SYN_<TERRITORY>_...` of one territory), NATIONAL when it names none, None when that cannot be said safely: it excludes
+    territories (`<>`, `not in`), names several, or a plan belongs to no territory."""
+    if _TERRITORY_NOT.search(sql):
+        return None
+    named = set(_TERRITORY_IS.findall(sql))
+    for group in _TERRITORY_IN.findall(sql):
+        named |= set(re.findall(r"'(\w+)'", group))
+    for plan in _PLAN_IS.findall(sql):
+        owners = [t for t in TERRITORY_NAMES if t != "NATIONAL" and plan.upper().startswith(f"SYN_{t}_")]
+        if not owners:
+            return None
+        named.add(owners[0])
+    if len(named) > 1:
+        return None
+    if not named:
+        return "NATIONAL"
+    only = named.pop().upper()
+    return only if only in TERRITORY_NAMES and only != "NATIONAL" else None
+
+
+def fact_territory(fact: "Fact") -> tuple[str | None, str | None]:
+    """(territory, source): the explicit `territory:` field, else derived from the SQL, else (None, None)."""
+    if fact.territory is not None:
+        return fact.territory, "explicit"
+    derived = derive_territory(fact.sql)
+    if fact.id.startswith("national") and derived != "NATIONAL":
+        return None, None  # the id says national, the SQL names a territory (a national figure built from one): unsure
+    return (derived, "derived") if derived else (None, None)
+
+
 def fact_percent(fact_id: str, value: float, reference: str) -> bool | None:
     """A fact's unit, so "42 TRx" never states a 42% fact (core-011 Q10). The reference answer decides when it
     states the value at the fact's own precision in one unit; otherwise an id ending in `_pct` is a percent and
@@ -323,7 +370,7 @@ class Case(BaseModel):
             "golden_numbers": [f.value for f in self.facts if isinstance(f.value, (int, float))],
             "key_facts": [{"id": f.id, "value": f.value, "exact": exact_value(f.sql), "tolerance": f.tolerance,
                            "percent": fact_percent(f.id, f.value, self.reference_answer), "reviewed": f.reviewed,
-                           "needs": f.needs} for f in self.facts
+                           "needs": f.needs, "territory": fact_territory(f)[0]} for f in self.facts
                           if f.role == "must" and isinstance(f.value, (int, float))],
             # core-011 FR-016: the exact value behind each numeric fact, so a number is scored against the data,
             # not against a figure the golden file already rounded.

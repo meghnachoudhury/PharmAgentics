@@ -62,4 +62,8 @@ findings:
   withheld: false
   reviewed: true
   measure: bxa_share
+must_say:
+  phrases:
+  - launch|launched
+  reviewed: false
 source: docs/planning/user-stories.md#P3-Q1

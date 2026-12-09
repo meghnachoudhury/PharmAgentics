@@ -24,7 +24,7 @@ story_text: As Diana, I want the explanation in plain words with one number each
 given: a regional supply shortfall with a clean recovery.
 when: the brief writes the story.
 then: it uses short sentences, one idea and one number per sentence, and calls it a supply problem, not a demand problem.
-reference_answer: 'A plain-language version: "For five weeks in June, Pacific pharmacies could fill only about 7 in 10 BXA orders. Pacific BXA prescriptions fell 34% while other territories fell 1%. Supply returned to normal on July 6, and prescriptions recovered."'
+reference_answer: 'A plain-language version: "For five weeks in June, Pacific pharmacies could fill only about 7 in 10 BXA orders (a fill rate of 0.7). Pacific BXA prescriptions fell 34% while other territories fell 4.1%. Supply returned to normal on July 6, and prescriptions recovered."'
 must_not_say:
   text: '"difference-in-differences," "fill-rate elasticity," or any term Diana would have to translate.'
   phrases:
@@ -41,8 +41,8 @@ facts:
   role: must
   reviewed: true
 - id: other_territories_change_pct
-  value: -1
-  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''PACIFIC'' and week_start between DATE ''2026-06-01'' and DATE ''2026-06-29'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''PACIFIC'' and week_start between DATE ''2026-05-04'' and DATE ''2026-05-25'') - 1))'
+  value: -4.1
+  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''PACIFIC'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-05-04'' and DATE ''2026-05-25'' or week_start between DATE ''2026-06-01'' and DATE ''2026-06-29'')) and week_start between DATE ''2026-06-01'' and DATE ''2026-06-29'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''PACIFIC'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-05-04'' and DATE ''2026-05-25'' or week_start between DATE ''2026-06-01'' and DATE ''2026-06-29'')) and week_start between DATE ''2026-05-04'' and DATE ''2026-05-25'') - 1))'
   role: context
   reviewed: false
 - id: pacific_fill_rate_june

@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2026-05-11 to 2026-06-29: What explanations were considered, and why were the others ruled out?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R4) - promotion held level, so it is not testable (Michael's rule of 2026-11-27) and leaves the ruled-out list.
 period: weeks of 2026-05-11 to 2026-06-29
 anchor: Metacora era, competing explanations (Lipidara)
 definition:
@@ -29,7 +29,7 @@ story_text: As Marcus, I want competing explanations tested and recorded, so tha
 given: a national share loss with one live competitor launch and stable access, promotion, supply and feeds.
 when: the Lipidara (BXC) brief investigates.
 then: the story names the competitor as the leading driver and lists each alternative with its verdict and evidence link.
-reference_answer: 'Competitor, supported. Metacora (BXE) launched on 2026-03-02 and held 11.8% of the four-brand basket in these weeks. Lipidara''s share was 31.2%, against 35.4% in the four weeks before launch (2026-02-02 to 2026-02-23), and its TRx averaged 17.7% below those four weeks. Access, ruled out: no Lipidara plan changed tier, prior authorization or step therapy between 2026-02 and 2026-06, and Metacora entered at tier 3, the same tier as Lipidara (3). Promotion, ruled out: Lipidara rep calls across all territories averaged 211 a week against 220 before, and no territory fell below 0.85 of its own pre-launch level. Supply, ruled out: Lipidara inventory fill never fell below 0.956. Data artifact, ruled out: no feed flags in these weeks, every territory passes.'
+reference_answer: 'Competitor, supported. Metacora (BXE) launched on 2026-03-02 and held 11.8% of the four-brand basket in these weeks. Lipidara''s share was 31.2%, against 35.4% in the four weeks before launch (2026-02-02 to 2026-02-23), and its TRx averaged 17.7% below those four weeks. Access, ruled out: no Lipidara plan changed tier, prior authorization or step therapy between 2026-02 and 2026-06, and Metacora entered at tier 3, the same tier as Lipidara (3). Promotion, not testable: Lipidara rep calls across all territories held level, 211 a week against 220 before, and no territory fell below 0.85 of its own pre-launch level, so promotion can be neither credited nor ruled out. Supply, ruled out: Lipidara inventory fill never fell below 0.956. Data artifact, ruled out: no feed flags in these weeks, every territory passes.'
 must_not_say:
   text: a single cause with no alternatives on record.
   phrases: []
@@ -108,7 +108,6 @@ findings:
   - competitor
   drivers_ruled_out:
   - access
-  - promotion
   - supply
   - data
   withheld: false

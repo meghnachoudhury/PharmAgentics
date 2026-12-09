@@ -24,7 +24,7 @@ story_text: As Magdalena, I want promotion tested with a verdict either way, so 
 given: a territory where promotion lapses and then returns.
 when: the brief tests promotion.
 then: promotion gets a "supported" verdict for the Great Lakes drop, with the size stated as an association and the method named.
-reference_answer: 'The release has no sustained BXA campaign push: rep calls and digital impressions never exceed 1.5 times their territory median, and sample spikes last a single week. The clearest read on promotion is its absence. In Great Lakes, aggregated rep calls fell from 48.5 a week to 20.6, and digital impressions averaged 915 against a median of 1,652. Across the ten weeks of the period (2026-02-02 to 2026-04-06), Great Lakes BXA TRx averaged 17.9% below the four weeks before (2026-01-05 to 2026-01-26) while other territories fell 3.0%, 100.8 TRx a week below trend. When calls returned on 2026-04-13, Great Lakes TRx jumped from 503 to 730 in one week.'
+reference_answer: 'The release has no sustained BXA campaign push: rep calls and digital impressions never exceed 1.5 times their territory median, and sample spikes last a single week. The clearest read on promotion is its absence. In Great Lakes, aggregated rep calls fell from 48.5 a week to 20.6, and digital impressions averaged 915 against a median of 1,652. Across the ten weeks of the period (2026-02-02 to 2026-04-06), Great Lakes BXA TRx averaged 17.9% below the four weeks before (2026-01-05 to 2026-01-26) while other territories fell 0.7% (like for like, without Mid-Atlantic, whose 2026-04-06 feed is flagged), 116.5 TRx a week below trend. When calls returned on 2026-04-13, Great Lakes TRx jumped from 503 to 730 in one week.'
 must_not_say:
   text: '"promotion caused a 120 TRx lift," or credit promotion in any week where its activity did not change.'
   phrases:
@@ -51,8 +51,8 @@ facts:
   role: must
   reviewed: true
 - id: other_territories_change_pct
-  value: -3.0
-  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') - 1))'
+  value: -0.7
+  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'' or week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'')) and week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'' or week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'')) and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') - 1))'
   role: context
   reviewed: false
 - id: gl_rep_calls_before_per_week
@@ -76,8 +76,8 @@ facts:
   role: context
   reviewed: false
 - id: gl_trend_loss_per_week
-  value: 100.8
-  sql: 'select -((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'') - (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') * (1 + (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') - 1)) / 100.0))'
+  value: 116.5
+  sql: 'select -((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'') - (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') * (1 + (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'' or week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'')) and week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''GREAT_LAKES'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'' or week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'')) and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') - 1)) / 100.0))'
   role: context
   reviewed: false
 findings:

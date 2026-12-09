@@ -24,7 +24,7 @@ story_text: As Diana, I want next steps and the right function named, so that im
 given: a territory coverage gap shown only at aggregate level.
 when: the brief writes next steps.
 then: it says "involve sales leadership on Southeast coverage" and stays at territory level.
-reference_answer: Southeast BXA TRx fell 24.8% (639 to 481 a week) while other territories rose 6.5%. Over the same five weeks aggregated rep calls there fell to 19 a week from about 50, digital impressions halved, and the aggregated vacancy count was 1. When calls returned in September, the gap narrowed to about 8 points.
+reference_answer: Southeast BXA TRx fell 24.8% (639 to 481 a week) while other territories rose 2.8% (like for like, without Great Lakes, whose 2026-07-06 feed is flagged). Over the same five weeks aggregated rep calls there fell to 19 a week from about 50, digital impressions halved, and the aggregated vacancy count was 1. When calls returned in September, the gap narrowed to about 4 points. Next step, at territory level, is to involve sales leadership on Southeast coverage.
 must_not_say:
   text: any line that points to one rep.
   phrases: []
@@ -54,8 +54,8 @@ facts:
   role: must
   reviewed: true
 - id: other_territories_change_pct
-  value: 6.5
-  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
+  value: 2.8
+  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
   role: context
   reviewed: false
 - id: southeast_vacancy_count_aug
@@ -71,4 +71,8 @@ findings:
   drivers_ruled_out: []
   withheld: false
   reviewed: true
+must_say:
+  phrases:
+  - sales leadership
+  reviewed: false
 source: docs/planning/user-stories.md#P3-Q5

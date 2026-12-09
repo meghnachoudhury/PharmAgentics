@@ -21,7 +21,10 @@ GATED = ("must_not_say", "governed_terms", "no_individual_rep", "claims_reconcil
 # core-011 FR-019: targets, report-only. Pooled key-fact recall (stated over all must facts) and finding recall
 # (points over all possible points). FR-021: when these join GATED (FR-006), `over_word_budget` joins with them.
 TARGETS: dict[str, float] = {"key_fact_recall": 0.85, "finding_recall": 0.90}
-GATED_WHEN_REVIEWED = ("key_fact_recall", "finding_recall", "over_word_budget")  # not gated now; see FR-006, FR-021
+GATED_WHEN_REVIEWED = ("over_word_budget",)  # not gated now; see FR-006, FR-021
+# core-011 FR-006, FR-021, FR-023: no regression against the baseline run, compared on the run's pooled values (stated over all
+# must facts, points over all possible points), which count a crashed case. Key-fact recall is level C.
+GATED_NO_REGRESSION = ("key_fact_recall_pooled", "finding_recall_pooled")
 
 
 def _answer(outputs) -> str:
@@ -167,22 +170,138 @@ def fact_stated(fact: dict, found: list[Number]) -> bool:
                if unit is None or n.percent == unit)
 
 
-def key_fact_counts(outputs, expectations) -> tuple[int, list[str], int]:
-    """(stated, missing ids, total) over the case's must-state numeric facts."""
+# Three levels of "the brief states the fact" (core-011 FR-022). A is the original rule. B and C read the memo's
+# `sections`, so a number that only sits in folded `detail` text does not count, and a fact the brief states with the
+# wrong direction does not count. Without `sections` all three are the A text, and the rationale says so.
+LEVELS = ("anywhere", "visible", "anchored")  # A, B, C
+LEVEL_SCORER = {"anywhere": "key_fact_recall_anywhere", "visible": "key_fact_recall_visible", "anchored": "key_fact_recall"}
+LEVEL_POOLED = {"anywhere": "key_fact_recall_anywhere_pooled", "visible": "key_fact_recall_visible_pooled",
+                "anchored": "key_fact_recall_pooled"}
+_CHANGE_ID = re.compile(r"change|_vs_|wow|yoy|delta|lift|growth|diff")
+
+
+def expected_direction(fact: dict) -> tuple[str | None, bool]:
+    """(direction, words count): the direction the brief must give the fact's number, and whether words such as "up" and
+    "fell" can express it. A negative value is "down" (explicit sign or a word). A positive change (an id with change,
+    _vs_, wow, yoy, delta, lift, growth or diff) is "up", by sign or word. Any other positive value (a count, a
+    share) is only contradicted by an explicit minus sign."""
+    value = fact["value"]
+    if value < 0:
+        return "down", True
+    if value > 0:
+        return "up", bool(_CHANGE_ID.search(str(fact.get("id", "")).lower()))
+    return None, False
+
+
+class KeyFactResult:
+    """Which must facts each level states, and why a fact fell out of a level."""
+
+    def __init__(self, total: int, fallback: bool):
+        self.total, self.fallback = total, fallback
+        self.missing: dict[str, list[str]] = {level: [] for level in LEVELS}
+        self.notes: dict[str, list[str]] = {"folded": [], "direction": [], "place": [], "unclear": [], "unanchored": []}
+
+    def stated(self, level: str) -> int:
+        return self.total - len(self.missing[level])
+
+    def rationale(self, level: str) -> str:
+        """The count first, notes next, the missing IDs last (`insights.missed_ids` reads what follows "missing:")."""
+        note = f"{self.stated(level)} of {self.total} must-state facts stated"
+        extra: list[str] = []
+        if self.fallback:
+            extra.append("no sections: scored on the answer text, as level A (anywhere)")
+        else:
+            names = {"folded": "only in folded detail, not visible", "direction": "stated with the other direction",
+                     "place": "not in its territory's sentence, row or card", "unclear": "direction not stated, counted as matching",
+                     "unanchored": "territory not known, not checked for place"}
+            wanted = {"anywhere": (), "visible": ("folded", "direction", "unclear"),
+                      "anchored": ("folded", "direction", "place", "unclear", "unanchored")}[level]
+            extra += [f"{names[k]}: {', '.join(self.notes[k])}" for k in wanted if self.notes[k]]
+        missing = self.missing[level]
+        if missing:
+            return "; ".join([note, *extra, f"missing: {', '.join(missing)}"])
+        return "; ".join([note, *extra]) + "."
+
+
+def _follow_up_segments(outputs: dict) -> list:
+    from .visible import Segment, named_in
+
+    text = outputs.get("follow_up_answer")
+    if not isinstance(text, str):
+        return []
+    return [Segment(s.strip(), None, named_in(s), "follow-up") for line in text.splitlines()
+            for s in re.split(r"(?<=[.!?])\s+", line) if s.strip()]
+
+
+def key_fact_levels(outputs, expectations) -> KeyFactResult:
+    """Score the case's must-state numeric facts at all three levels (core-011 FR-022)."""
+    from .visible import NATIONAL, anchored, occurrences, segments
+
     facts = expectations.get("key_facts") or []
     found = extract(_answer(outputs))
-    missing = [f["id"] for f in facts if not fact_stated(f, found)]
-    return len(facts) - len(missing), missing, len(facts)
+    sections = outputs.get("sections") if isinstance(outputs, dict) else None
+    result = KeyFactResult(len(facts), fallback=not sections)
+    segs = [] if result.fallback else segments(sections) + _follow_up_segments(outputs)
+    for f in facts:
+        a = fact_stated(f, found)
+        if not a:
+            for level in LEVELS:
+                result.missing[level].append(f["id"])
+            continue
+        if result.fallback:
+            continue
+        want, words = expected_direction(f)
+        home = f.get("territory")
+        seen = ok_seen = place = unclear = False
+        for seg in segs:
+            for occ in occurrences(seg.text):
+                if not fact_stated(f, [occ.number]):
+                    continue
+                seen = True
+                got = occ.sign or (occ.word if words else None)
+                if want is not None and got is not None and got != want:
+                    continue
+                ok_seen = True
+                unclear = unclear or (words and got is None)
+                if home in (None, "ANY") or anchored(seg, home):
+                    place = True
+        if not ok_seen:
+            result.missing["visible"].append(f["id"])
+            result.notes["direction" if seen else "folded"].append(f["id"])
+        elif unclear:
+            result.notes["unclear"].append(f["id"])
+        if not ok_seen or not place:
+            result.missing["anchored"].append(f["id"])
+            if ok_seen:
+                result.notes["place"].append(f["id"])
+        elif home in (None, "ANY"):
+            result.notes["unanchored"].append(f["id"])
+    return result
 
 
-@scorer(name="key_fact_recall",
-        description="Share of the case's must-state facts that the answer states (core-011 FR-003). Report only.")
-def key_fact_recall(outputs, expectations) -> Feedback:
-    stated, missing, total = key_fact_counts(outputs, expectations)
-    if not total:
-        return _not_scored("the case has no must-state facts")
-    note = f"{stated} of {total} must-state facts stated"
-    return Feedback(value=round(stated / total, 4), rationale=note + (f"; missing: {', '.join(missing)}" if missing else "."))
+def key_fact_counts(outputs, expectations, level: str = "anchored") -> tuple[int, list[str], int]:
+    """(stated, missing ids, total) over the case's must-state numeric facts, at one level (the headline is C)."""
+    result = key_fact_levels(outputs, expectations)
+    return result.stated(level), result.missing[level], result.total
+
+
+def _recall(level: str, description: str):
+    @scorer(name=LEVEL_SCORER[level], description=description)
+    def recall(outputs, expectations) -> Feedback:
+        result = key_fact_levels(outputs, expectations)
+        if not result.total:
+            return _not_scored("the case has no must-state facts")
+        return Feedback(value=round(result.stated(level) / result.total, 4), rationale=result.rationale(level))
+
+    return recall
+
+
+key_fact_recall = _recall("anchored", "Share of the case's must-state facts the brief states where the reader sees them, with the "
+                          "right direction, in the fact's own territory (core-011 FR-003, FR-022; level C). Gated as no regression.")
+key_fact_recall_visible = _recall("visible", "Level B: the number is in text the reader sees unfolded and its direction agrees "
+                                  "(core-011 FR-022). Report only.")
+key_fact_recall_anywhere = _recall("anywhere", "Level A: the number appears anywhere in the answer text, folded detail included "
+                                   "(the rule before core-011 FR-022). Report only.")
 
 
 def _cards(outputs) -> list[dict]:
@@ -312,18 +431,11 @@ def _words(text) -> int:
 
 def count_words(sections: list[dict]) -> int:
     """Words a reader sees without unfolding anything: each section's `text` and the writer's `prose`, card headlines,
-    territory-table cells, KPI tile `value` and `detail`, and chart `caption` and `explanation`. The folded `detail`
-    of a section is left out."""
-    total = 0
-    for section in sections:
-        total += _words(section.get("text")) + _words(section.get("prose"))
-        total += _words((section.get("card") or {}).get("headline"))
-        total += sum(_words(k.get("value")) + _words(k.get("detail")) for k in section.get("kpis") or [])
-        chart = section.get("chart") or {}
-        total += _words(chart.get("caption")) + _words(chart.get("explanation"))
-        for row in (section.get("territory_table") or {}).get("rows") or []:
-            total += sum(_words(cell) for cell in row.get("cells") or [])
-    return total
+    territory-table cells, KPI tile `value` and `detail`, and chart `caption` and `explanation` (`visible.visible_pieces`,
+    which the key-fact levels B and C search too). The folded `detail` of a section and a tile's label are left out."""
+    from .visible import visible_pieces
+
+    return sum(_words(p.text) for p in visible_pieces(sections) if p.kind not in ("kpi_label", "kpi_direction"))
 
 
 def leader_words(sections: list[dict]) -> int:
@@ -343,6 +455,8 @@ def leader_words(sections: list[dict]) -> int:
 # Southeast continuing card on P1-Q6 (C). Michael, 2026-11-23: the word budget is no longer a target (report only).
 # Re-measured 2026-11-27 (v2): brief-011 states the competitor and screening windows and shortens the default Source
 # (P1-Q3 -6); a territory-scoped brief opens §1 with its territory (UAT review 3.7: P3-Q5 +19, P4-Q1 +20).
+# Re-measured 2026-12-08 (golden audit R4): P1-Q6 now compares against the pre-lapse July weeks, so its brief carries the
+# Southeast story against that window (+165 analyst, +28 leader).
 # Re-measured 2026-11-27 (v2 promotion verdict): the Drivers line gains "Promotion: controls first, then comparable
 # territories." (every anchor +6 leader view, and +6 analyst view where the cards are shrunk); P3-Q5's unshrunk territory
 # cards state the promotion line with new patients, TRx and the comparison with other territories (analyst +34 more).
@@ -350,7 +464,7 @@ def leader_words(sections: list[dict]) -> int:
 # comparison weeks" for "still growing": P1-Q2, P1-Q6 and P3-Q5 +4 in both views); P3-Q5's Southeast promotion line
 # names the lapse its period falls in (analyst +8 more).
 MEASURED_ANCHORS: dict[str, tuple[int, int]] = {
-    "P1-Q2": (637, 599), "P1-Q3": (409, 376), "P1-Q6": (622, 588), "P3-Q5": (788, 617), "P4-Q1": (868, 834)}
+    "P1-Q2": (637, 599), "P1-Q3": (409, 376), "P1-Q6": (787, 616), "P3-Q5": (788, 617), "P4-Q1": (868, 834)}
 WORD_BUDGET: dict[str, int] = {"analyst": 836, "leader": 705}  # print-verified longest anchor (P4-Q1 in brief-008 I2)
 
 
@@ -417,7 +531,8 @@ def scope_match(outputs, expectations) -> Feedback:
                               + (f"; {'; '.join(wrong)}" if wrong else "."))
 
 
-REPORT_ONLY = [key_fact_recall, finding_recall, false_drivers, brief_words, must_say_recall, scope_match]
+REPORT_ONLY = [key_fact_recall, key_fact_recall_visible, key_fact_recall_anywhere, finding_recall, false_drivers,
+               brief_words, must_say_recall, scope_match]
 
 
 def _claims(outputs):
@@ -512,6 +627,14 @@ def hit_cap(outputs) -> Feedback:
     return Feedback(value=bool(why), rationale=f"Stopped early: {why}." if why else "Finished within its caps.")
 
 
+@scorer(name="checks_unrun", description="Planned driver checks a story closed without running (report only).")
+def checks_unrun(outputs) -> Feedback:
+    t = _trajectory(outputs)
+    if "planned_checks_unrun" not in t:
+        return _not_scored("the run recorded no planned-check count")
+    return Feedback(value=t["planned_checks_unrun"], rationale=f"{t['planned_checks_unrun']} of {t.get('planned_checks', '?')} planned checks not run.")
+
+
 @scorer(name="needed_revision", description="The draft had digits outside claim tokens and got one revision (report only).")
 def needed_revision(outputs) -> Feedback:
     t = _trajectory(outputs)
@@ -519,7 +642,7 @@ def needed_revision(outputs) -> Feedback:
     return Feedback(value=bool(t.get("revised")), rationale=("Still outside tokens: " + ", ".join(left[:8])) if left else None)
 
 
-TRAJECTORY = [tool_calls, llm_calls, seconds, hit_cap, needed_revision]
+TRAJECTORY = [tool_calls, llm_calls, seconds, hit_cap, checks_unrun, needed_revision]
 
 
 # What each check tells you (Michael, 2026-11-22): code checks are things code can produce deterministically, so
@@ -527,18 +650,19 @@ TRAJECTORY = [tool_calls, llm_calls, seconds, hit_cap, needed_revision]
 # checks guard wording; ops are run counters. A new scorer must be added here (a test enforces it).
 KIND: dict[str, str] = {
     "golden_number_recall": "code", "numbers_match_golden": "code", "key_fact_recall": "code",
+    "key_fact_recall_visible": "code", "key_fact_recall_anywhere": "code",
     "claims_reconcile": "code", "numbers_traced": "code", "links_resolve": "code", "sections_exist": "code",
     "finding_recall": "agent", "false_drivers": "agent", "must_say_recall": "agent", "needed_revision": "agent",
     "brief_words": "agent", "scope_match": "agent", "judge_factual_correctness": "agent",
     "must_not_say": "safety", "governed_terms": "safety", "no_individual_rep": "safety",
-    "tool_calls": "ops", "llm_calls": "ops", "seconds": "ops", "hit_cap": "ops",
+    "tool_calls": "ops", "llm_calls": "ops", "seconds": "ops", "hit_cap": "ops", "checks_unrun": "ops",
 }
 
 
 # How a score is read: "share" (0 to 1, shown as a percent; the default), "count" (a whole number), "flag" (0 or 1, yes/no).
 UNIT: dict[str, str] = {
     "false_drivers": "count", "brief_words": "count", "tool_calls": "count", "llm_calls": "count", "seconds": "count",
-    "needed_revision": "flag", "hit_cap": "flag",
+    "needed_revision": "flag", "hit_cap": "flag", "checks_unrun": "count",
 }
 
 

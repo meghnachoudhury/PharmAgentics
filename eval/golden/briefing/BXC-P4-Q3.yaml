@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2025-08-04 to 2025-10-27, Mid-Atlantic: Did the campaign reach the people it was meant to reach?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R7) - the all-release impressions median is context; the TRx change the then clause asks for beside the activity is a must fact; the point of the case, that reach cannot be shown, is a must-say phrase.
 period: weeks of 2025-08-04 to 2025-10-27, Mid-Atlantic
 anchor: Impressions without reach data, Mid-Atlantic Aug to Oct 2025 (Lipidara)
 definition:
@@ -47,7 +47,7 @@ facts:
   sql: select avg(digital_impressions) from raw.promo_activity where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01'
   reviewed: false
 - id: ma_digital_impressions_median
-  role: must
+  role: context
   value: 1138.5
   sql: select median(digital_impressions) from raw.promo_activity where product_id = 'BXC' and territory_id = 'MID_ATLANTIC'
   reviewed: false
@@ -62,9 +62,13 @@ facts:
   sql: select median(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXC' and territory_id = 'MID_ATLANTIC'
   reviewed: false
 - id: ma_change_pct
-  role: context
+  role: must
   value: 13.9
   sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2025-06-02' and DATE '2025-07-28' or week_start between DATE '2025-08-04' and DATE '2025-10-27') group by 1 having count(*) = 22 and count(*) filter (where health_status = 'PASS') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01' and territory_id = 'MID_ATLANTIC' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-06-02' and DATE '2025-07-28' and territory_id = 'MID_ATLANTIC' and territory_id in (select territory_id from ok)) / 9.0) - 1)
   reviewed: false
 findings: []
+must_say:
+  phrases:
+  - no reach|reach cannot|reach in the target segment|cannot be shown
+  reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P4-Q3

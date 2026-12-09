@@ -1,4 +1,4 @@
-"""python -m eval {import-stories, check, run, gate, candidates, insights, export-telemetry, import-uat, ui}"""
+"""python -m eval {import-stories, check, run, rescore, delta, gate, candidates, insights, export-telemetry, import-uat, ui}"""
 from __future__ import annotations
 
 import argparse
@@ -38,6 +38,14 @@ def main(argv=None) -> int:
     gate = sub.add_parser("gate", help="fail if a candidate run regresses on gated checks")
     gate.add_argument("candidate")
     gate.add_argument("baseline")
+
+    resc = sub.add_parser("rescore", help="score a stored run's answers again with the current golden set and scorers; calls no system")
+    resc.add_argument("run", help="run ID (the parent run; a rerun's ID reads its parent)")
+
+    dl = sub.add_parser("delta", help="agent minus scripted on the checks a model can move, from two stored runs (core-011 FR-024)")
+    dl.add_argument("agent", help="the agent run ID")
+    dl.add_argument("scripted", help="the scripted run ID to compare with (same cases and brand)")
+    dl.add_argument("--no-log", action="store_true", help="print only; do not log the delta on the agent run")
 
     cand = sub.add_parser("candidates", help="draft golden-set candidates from UAT votes on answers (core-008)")
     cand.add_argument("--state-dir", type=Path, help="downloaded state folder (default: local/feedback-export, else local/state)")
@@ -94,6 +102,11 @@ def main(argv=None) -> int:
               f"draft {sum(c.status == 'draft' for c in cases)}, frozen {sum(c.status == 'frozen' for c in cases)}")
         print(f"facts: {len(results) - len(bad)} of {len(results)} recompute; "
               f"{sum(not c.facts for c in cases)} cases have no facts yet")
+        from .harness.cases import fact_territory
+        lost = [f"{c.id}:{f.id}" for c in cases for f in c.facts
+                if f.role == "must" and isinstance(f.value, (int, float)) and fact_territory(f)[0] is None]
+        if lost:  # core-011 FR-022: not anchored to a territory until the fact gets `territory:` in its case file
+            print(f"must facts with no known territory (not checked for place): {len(lost)}: {', '.join(lost)}")
         for r in bad:
             print(f"  MISMATCH {r.case} {r.fact}: golden {r.expected!r}, data {r.actual!r}")
         for msg in problems:
@@ -128,6 +141,16 @@ def main(argv=None) -> int:
     if args.cmd == "gate":
         from .harness.run import gate as run_gate
         return run_gate(args.candidate, args.baseline)
+
+    if args.cmd == "rescore":
+        from .harness.rescore import rescore
+        rescore(args.run)
+        return 0
+
+    if args.cmd == "delta":
+        from .harness.delta import delta
+        delta(args.agent, args.scripted, log=not args.no_log)
+        return 0
 
     if args.cmd == "candidates":
         from .harness import candidates

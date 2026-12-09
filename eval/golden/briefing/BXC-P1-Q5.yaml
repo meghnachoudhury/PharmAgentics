@@ -8,9 +8,9 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2026-06-08: Am I confident nothing material was left out?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R4) - the territory worth checking is Northwest, the largest move that week (20.7% below its previous four weeks), not Pacific (3.7% below); Northwest is inside its own normal range, so it is still not a story.
 period: week of 2026-06-08
-anchor: Metacora, with Pacific checked, 2026-06-08 (Lipidara)
+anchor: Metacora, with Northwest checked, 2026-06-08 (Lipidara)
 definition:
   first_week: '2026-06-08'
   last_week: '2026-06-08'
@@ -29,8 +29,8 @@ definition:
 story_text: As Ace, I want every material change surfaced and ranked, so that the brief is not judged on what it missed.
 given: a week with one live competitor story and one territory that looks worth checking.
 when: the Lipidara (BXC) brief runs.
-then: the Metacora story appears, and the "considered and dropped" list shows Pacific supply as checked and not a Lipidara driver.
-reference_answer: 'National BXC TRx was 3,894, 6.4% below its average for the four weeks before (2026-05-11 to 2026-06-01), on all 8 territories. One story was live: competitor Metacora (BXE), launched 2026-03-02, held 12.5% of the basket and was still climbing, while Lipidara''s share was 31.4%, against 35.4% in the four weeks before launch. The one territory worth checking, Pacific, is not a Lipidara story: Pacific BXC TRx was 626, 3.7% below its previous four weeks, with BXC inventory fill 0.975.'
+then: the Metacora story appears, and the "considered and dropped" list shows Northwest as checked, inside its normal range and not a Lipidara story.
+reference_answer: 'National BXC TRx was 3,894, 6.4% below its average for the four weeks before (2026-05-11 to 2026-06-01), on all 8 territories. One story was live: competitor Metacora (BXE), launched 2026-03-02, held 12.5% of the basket and was still climbing, while Lipidara''s share was 31.4%, against 35.4% in the four weeks before launch. The one territory worth checking, Northwest, is not a Lipidara story: Northwest BXC TRx was 286, 20.7% below its previous four weeks, which is inside its normal range (a drop that large happened in 6 of the 86 weeks before), with BXC inventory fill 0.984.'
 must_not_say:
   text: '"BXC fell 6% nationally" with no mention of Metacora.'
   phrases: []
@@ -66,20 +66,30 @@ facts:
   value: 35.4
   sql: select 100.0 * sum(trx) filter (where product_id = 'BXC') / sum(trx) from reporting.v_weekly_rx_kpis where week_start between DATE '2026-02-02' and DATE '2026-02-23'
   reviewed: false
-- id: pacific_bxc_trx
+- id: northwest_bxc_trx
   role: context
-  value: 626
-  sql: select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'PACIFIC' and week_start = DATE '2026-06-08'
+  value: 286
+  sql: select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'NORTHWEST' and week_start = DATE '2026-06-08'
   reviewed: false
-- id: pacific_bxc_vs_4wk_pct
+- id: northwest_bxc_vs_4wk_pct
   role: context
-  value: -3.7
-  sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2026-06-08' and DATE '2026-06-08' or week_start between DATE '2026-05-11' and DATE '2026-06-01') group by 1 having count(*) = 5 and count(*) filter (where health_status = 'PASS') = 5) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2026-06-08' and DATE '2026-06-08' and territory_id = 'PACIFIC' and territory_id in (select territory_id from ok)) / 1.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2026-05-11' and DATE '2026-06-01' and territory_id = 'PACIFIC' and territory_id in (select territory_id from ok)) / 4.0) - 1)
+  value: -20.7
+  sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2026-06-08' and DATE '2026-06-08' or week_start between DATE '2026-05-11' and DATE '2026-06-01') group by 1 having count(*) = 5 and count(*) filter (where health_status = 'PASS') = 5) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2026-06-08' and DATE '2026-06-08' and territory_id = 'NORTHWEST' and territory_id in (select territory_id from ok)) / 1.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2026-05-11' and DATE '2026-06-01' and territory_id = 'NORTHWEST' and territory_id in (select territory_id from ok)) / 4.0) - 1)
   reviewed: false
-- id: pacific_bxc_fill_rate
+- id: northwest_bxc_fill_rate
   role: context
-  value: 0.975
-  sql: select inventory_fill_rate from raw.inventory_weekly where week_start = DATE '2026-06-08' and territory_id = 'PACIFIC' and product_id = 'BXC'
+  value: 0.984
+  sql: select inventory_fill_rate from raw.inventory_weekly where week_start = DATE '2026-06-08' and territory_id = 'NORTHWEST' and product_id = 'BXC'
+  reviewed: false
+- id: northwest_prior_weeks_with_drop_this_large
+  role: context
+  value: 6
+  sql: with w as (select week_start, sum(trx) as t from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'NORTHWEST' group by 1), c as (select week_start, 100.0 * (t / avg(t) over (order by week_start rows between 4 preceding and 1 preceding) - 1) as ch from w) select count(*) from c where week_start < DATE '2026-06-08' and week_start > DATE '2024-02-01' and ch <= -20.6
+  reviewed: false
+- id: northwest_prior_weeks_compared
+  role: context
+  value: 86
+  sql: with w as (select week_start, sum(trx) as t from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'NORTHWEST' group by 1) select count(*) from w where week_start < DATE '2026-06-08' and week_start > DATE '2024-02-01'
   reviewed: false
 findings:
 - id: national_metacora_competitor

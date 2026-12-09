@@ -147,11 +147,13 @@ def test_pooled_metrics_and_target_flags(monkeypatch):
              _case("forecast", facts=[("w", 999)], lane="forecast")]
     answered = {
         _key("a"): {"answer": "TRx 3,860 and 4,729", "sections": memo(card("SOUTHEAST", supported=["promotion"]))["sections"]
-                    + _sections(10)},
+                    + _sections(10) + [{"number": "1", "title": "Bottom line", "text": "TRx 3,860 and 4,729"}]},
         _key("b"): {"answer": "nothing", "sections": memo(card("PACIFIC"))["sections"] + _sections(80)},
     }
     out = pooled_metrics(cases, answered, _key)
     assert out["key_fact_recall_pooled"] == round(2 / 3, 4) and out["key_fact_target_met"] == 0.0
+    assert out["key_fact_recall_visible_pooled"] == out["key_fact_recall_anywhere_pooled"] == round(2 / 3, 4)  # the forecast case is not pooled
+    assert out["key_fact_fallback_cases"] == 0.0
     # f1: 2 of 2 points; f2: no drivers, direction matches: 1 of 1
     assert out["finding_recall_pooled"] == 1.0 and out["finding_target_met"] == 1.0
     assert out["over_word_budget"] == 1.0  # case b has 80 words against a budget of 50; the forecast case is not counted

@@ -7,15 +7,16 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2026-08-24: How much do I have to rewrite before this goes to my manager?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R4) - the comparison is the four July weeks before the Southeast rep-coverage lapse (2026-07-06 to 2026-07-27), as WIN-2 uses; the previous four weeks hold three lapse weeks, against which Southeast is inside its own range. The must-say phrases are now words a brief contains.
 period: week of 2026-08-24
 anchor: Draft for 2026-08-24
 definition:
   first_week: '2026-08-24'
   last_week: '2026-08-24'
   comparison:
-    kind: previous
-    weeks: 4
+    kind: custom
+    start: '2026-07-06'
+    end: '2026-07-27'
   territories: like_for_like
   measure: trx
   grain: [national, territory, plan, channel, specialty]
@@ -46,8 +47,8 @@ findings:
   reviewed: true
 must_say:
   phrases:
-  - Southeast story
-  - rep coverage gap
-  - continuing Metacora line
+  - Southeast
+  - rep coverage|coverage gap|rep calls
+  - Metacora
   reviewed: false
 source: docs/planning/user-stories.md#P1-Q6

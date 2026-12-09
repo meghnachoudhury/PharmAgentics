@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import time
 from contextlib import AsyncExitStack
@@ -18,7 +19,7 @@ from pharmagentics.mcp_server import AGENT_TOOLS
 from pharmagentics.tools.definition import Definition, prompt_words
 from pharmagentics.tracing import finish, span
 
-from briefing_lowcode.team import RunLog, _call, _model_failure  # build 2's middleware and helpers
+from briefing_lowcode.team import RunLog, _call, _model_failure, _output_text  # build 2's middleware and helpers
 
 from . import trace
 
@@ -46,6 +47,34 @@ def wall_scale() -> float:
         return 1.0
 
 
+# The framework's own limits (agent.yaml `caps`) end a team with a message, not an error: the team's last output reads
+# "Workflow terminated due to reaching maximum round count." (or "reset count."). A team that stalls past `max_stall_count`
+# is reset and replanned, which counts as a reset, so a stalled team ends on the reset message: "resets" covers both.
+_FRAMEWORK_CAP = re.compile(r"^Workflow terminated due to reaching maximum (\w+) count", re.I)
+_UNTESTED = re.compile(r"Not tested: ([a-z, ]+)\.")
+
+
+def framework_cap(result) -> str | None:
+    """Why the framework stopped the team: "rounds" or "resets" when it hit its limit, else None. Reads the team's last
+    output, as the low-code build does."""
+    try:
+        text = _output_text(result.get_outputs())
+    except Exception:  # noqa: BLE001 - a result with no readable output is no evidence of a cap
+        return None
+    m = _FRAMEWORK_CAP.match(text.strip())
+    return {"round": "rounds", "reset": "resets"}.get(m.group(1).lower(), m.group(1).lower() + "s") if m else None
+
+
+def unrun_checks(section: str, hypotheses: list[str]) -> list[str]:
+    """The drivers the plan asked to test (its hypotheses, and always data) that the story closed without testing. Code reads
+    them from the closed story's own "Not tested:" line, so it holds however the team ended: a cap, a stall, or a team that
+    simply said it was done."""
+    m = _UNTESTED.search(section or "")
+    left = [d.strip() for d in m.group(1).split(",")] if m else []
+    planned = set(hypotheses) | {"data"}
+    return [d for d in left if d in planned]
+
+
 def story_task(card: dict, hypotheses: list[str], definition: dict | None = None, brand_id: str = "BXA") -> str:
     t = card["territory"]
     order = ", ".join(hypotheses)
@@ -58,7 +87,7 @@ def story_task(card: dict, hypotheses: list[str], definition: dict | None = None
 
 
 async def _team(cfg: dict, spec: str, mcp, task: str, log: RunLog, wall: float, brand_id: str = "BXA") -> str | None:
-    """Run one story's team; return why it stopped early, or None."""
+    """Run one story's team; return why it stopped early (wall_clock, model_error, rounds, resets), or None."""
     chat, opts = chat_client(spec), chat_options(spec, cache=True)  # the team loops over tool calls: cache the prompt
     async with AsyncExitStack() as stack:
         participants = []
@@ -74,8 +103,8 @@ async def _team(cfg: dict, spec: str, mcp, task: str, log: RunLog, wall: float, 
         workflow = MagenticBuilder(participants=participants, manager_agent=manager,
                                    final_answer_prompt=_read(cfg["prompts"]["story_done"]), **cfg["caps"]).build()
         try:
-            await asyncio.wait_for(workflow.run(task), timeout=wall)
-            return None
+            result = await asyncio.wait_for(workflow.run(task), timeout=wall)
+            return framework_cap(result)
         except asyncio.TimeoutError:
             return "wall_clock"
         except Exception as exc:  # a failed model request is a defined exit; anything else is a run error
@@ -119,11 +148,15 @@ async def investigate(cfg: dict, spec: str, mcp, plan: dict, order: list[str], l
                         log.events.defer = False
                         await log.events.resolve()  # fill the story's summaries now, outside the timed section
             section = await _call(mcp, "story_section", territory=card["territory"], n=n)  # code closes the story
+            unrun = unrun_checks(section, card["manager"]["hypotheses"])
+            planned = len(set(card["manager"]["hypotheses"]) | {"data"})
+            if unrun and not capped:
+                capped = "checks_missing"  # no cap fired, yet planned checks never ran: the story closed short, so say so
             await trace.note(log, "Close the story", section, tool="story_section", args={"territory": card["territory"]},
                              verdict="done", summary=trace.confidence(section) + (f" The team stopped early ({capped})." if capped else ""))
             finish(sp, {"capped": capped, "section": section})
         stories.append({"id": sid, "n": n, "section": section, "territory": card["territory"]})
-        notes.append({"story": sid, "capped": capped})
+        notes.append({"story": sid, "capped": capped, "planned_checks": planned, "unrun_checks": unrun})
     if log.events is not None:
         log.events.story = None
     return stories, notes

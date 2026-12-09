@@ -41,6 +41,12 @@ must_say:
   phrases:
   - 'stays as it is|leaves the brief unchanged'
   - BXE in South Central
-  - New England
+  reviewed: false
+findings:
+- id: new_england_feed_incomplete
+  territory: NEW_ENGLAND
+  drivers_supported: [data]
+  drivers_ruled_out: []
+  withheld: true
   reviewed: false
 source: specs/brief-006-follow-ups/spec.md#FR-013
