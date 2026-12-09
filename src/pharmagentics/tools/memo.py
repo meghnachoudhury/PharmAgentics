@@ -922,15 +922,20 @@ def cut_checks(reg: Registry, p, territory: str, plan: str, checks=None) -> list
     the plan (an access change on this plan, lined up with its TRx). Data, promotion, supply and competitor have no
     plan scope, so the card reuses the territory's verdicts. `checks` are the story's, when it ran them; otherwise
     the same checks run here."""
-    from .lag_checks import check_access, run_checks
+    from .lag_checks import check_access, check_competitor_access, run_checks
 
     complete = bool(checks) and {c.driver for c in checks} >= set(_DRIVER_ORDER)
     own = list(checks) if complete else run_checks(reg, territory, p.weeks, p.baseline, brand_id=p.brand_id,
                                                     use_selected_baseline=p.comparison is not None)
     with reg.under(measure="trx"):  # the access check reads TRx whatever the primary measure
         access = check_access(reg, territory, p.weeks, p.baseline, plan=plan, brand_id=p.brand_id)
+        rival = check_competitor_access(reg, territory, p.weeks, p.baseline, plan=plan, brand_id=p.brand_id)
     by = {c.driver: stages.credit_rule(reg, p, territory, c) for c in own}  # the territory's verdicts, under its range
     by["access"] = access  # checked on the plan's own TRx
+    if rival is not None:  # a competitor's formulary move on this plan: competitive intelligence, read on the plan's TRx
+        base = by.get("competitor")
+        text = rival.text + (" " + base.text if base is not None and base.verdict == "supported" else "")
+        by["competitor"] = stages.credit_rule(reg, p, territory, replace(rival, text=text))  # the range rule applies as to any competitor driver
     return [by[d] for d in _DRIVER_ORDER if d in by]
 
 
@@ -968,12 +973,23 @@ def cut_block(reg: Registry, p, cut: dict, checks=None) -> StoryBlock:
     for i, m in enumerate(figures["measures"]):
         lead = f"{name} in {where}: {p.brand_id} {m['label']}" if i == 0 else m["label"][:1].upper() + m["label"][1:]
         lines.append(f"{lead} averaged {m['after']} a week on the comparison weeks against {m['before']} before ({m['word']} {m['pct']}).")
+    for c in done:  # a competitor's move is labelled competitive intelligence on the card itself (brief-010 FR-001a)
+        if c.driver == "competitor" and (c.detail or {}).get("competitive_intelligence") and c.verdict in ("supported", stages.IN_RANGE):
+            lines.append(f"Competitive intelligence: {PRODUCTS.get(c.detail['product'], c.detail['product'])} changed its formulary position "
+                         f"on this plan, effective {c.detail['month']}"
+                         + ("." if c.verdict == "supported" else "; the plan's change is inside its normal range, so it is not credited as a driver."))
     level, lead = confidence(done)
-    lines.append(stages.in_range_closing(territory) if stages.in_range(done) and level == "Low" else
+    plan_range = any(c.verdict == stages.IN_RANGE and (c.detail or {}).get("plan_level") for c in done)
+    lines.append("Confidence: Low. No driver is named: the plan moved within its normal range, so there is no change to explain."
+                 if plan_range and level == "Low" and not any(c.verdict == stages.IN_RANGE and not (c.detail or {}).get("plan_level") for c in done) else
+                 stages.in_range_closing(territory) if stages.in_range(done) and level == "Low" else
                  f"Confidence: {level}. Unresolved, investigate next. No driver is named." if level == "Low" else
                  f"Confidence: {level}. {'Leading driver' if level == 'High' else 'Candidate drivers'}: {lead}.")
     detail = ["Checked for this plan, in this order:"] + [f"- {c.text}" for c in done]
-    detail.append(f"Data, promotion, supply and competitor have no plan-level test, so they carry the {where} verdicts.")
+    rivals = any(c.driver == "competitor" and (c.detail or {}).get("competitive_intelligence") for c in done)
+    detail.append(f"Data, promotion, supply and competitor have no plan-level test, so they carry the {where} verdicts." if not rivals else
+                  f"Data, promotion and supply have no plan-level test, so they carry the {where} verdicts. "
+                  "Competitor is read on the plan's own TRx against another product's formulary move.")
     return StoryBlock(f"cut:{plan}", f"{name} in {where}", lines, card=card, detail=detail)
 
 

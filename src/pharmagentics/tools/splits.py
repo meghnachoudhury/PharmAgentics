@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from . import queries as q
-from .checks import access_events
-from .lag_checks import check_access
+from .checks import access_events, competitor_access_events
+from .lag_checks import check_access, check_competitor_access
 from .registry import Registry
 from .stages import Period, measure_label, word
 
@@ -140,7 +140,9 @@ def screen_cuts(reg: Registry, p: Period, territories: list[str]) -> list[dict]:
     """The plans worth a card, in the brief's story territories, largest change first, at most two (FR-001). A plan
     is flagged when its direction (the primary measure, outside the flat band and beyond CUT_FLOOR) runs against its
     territory's, or when the access check supports an access change on that plan in or just before the period (the
-    access driver sits there; the check reads the months of the period and the two weeks before it). A plan whose
+    access driver sits there; the check reads the months of the period and the two weeks before it), or when a
+    competitor's formulary move on the plan lines up with the plan's TRx (`check_competitor_access`; competitive
+    intelligence, brief-010 FR-001a). A plan whose
     TRx a week is below SMALL_CELL on either side is never quoted, so it gets no card. Makes no claim: the card's own
     figures do (`cut_figures`)."""
     if not (p.has("plan") and p.weeks and p.baseline) or p.calendar:
@@ -154,7 +156,9 @@ def screen_cuts(reg: Registry, p: Period, territories: list[str]) -> list[dict]:
         if not total_then:
             continue
         direction = word(100 * (total_now / total_then - 1))
-        events = {e["plan"] for e in access_events(reg, t, [q.shift(w, -lag) for lag in (0, 1, 2) for w in p.weeks], brand_id=p.brand_id)}
+        shifted = [q.shift(w, -lag) for lag in (0, 1, 2) for w in p.weeks]
+        events = {e["plan"] for e in access_events(reg, t, shifted, brand_id=p.brand_id)}
+        rivals = {e["plan"] for e in competitor_access_events(reg, t, shifted, brand_id=p.brand_id)}  # competitive intelligence
         scratch = reg.scratch()  # the check's own claims are not this run's
         for plan, now, then, now_trx, then_trx in rows:
             if not then or plan == "Unclassified" or min(now_trx, then_trx) < SMALL_CELL:
@@ -162,9 +166,10 @@ def screen_cuts(reg: Registry, p: Period, territories: list[str]) -> list[dict]:
             change = 100 * (now / then - 1)
             against = (word(change) != "flat" and direction != "flat" and word(change) != direction and abs(change) >= CUT_FLOOR)
             access = plan in events and check_access(scratch, t, p.weeks, p.baseline, plan=plan, brand_id=p.brand_id).verdict == "supported"
-            if against or access:
+            rival = plan in rivals and check_competitor_access(scratch, t, p.weeks, p.baseline, plan=plan, brand_id=p.brand_id) is not None
+            if against or access or rival:
                 found.append({"territory": t, "plan": plan, "cut": f"plan:{plan}", "against": against,
-                              "access": access, "direction": word(change), "impact": abs(now - then)})
+                              "access": access, "competitor": rival, "direction": word(change), "impact": abs(now - then)})
     found.sort(key=lambda c: (-c["impact"], c["plan"]))
     return found[:MOST_CUT_CARDS]
 

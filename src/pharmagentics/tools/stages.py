@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 from . import queries as q
 from .brands import briefing_brand
-from .checks import access_events, check_competitor_national, launch_date
+from .checks import access_events, check_competitor_national, competitor_access_events, launch_date
 from .definition import Definition, labels as definition_labels
 from .lag_checks import national_ruled_out
 from .registry import Registry
@@ -553,6 +553,42 @@ def _series(reg, brand_id="BXA"):
     return s
 
 
+def normal_threshold(series: dict[str, float], W: list[str], flagged_cal: set[str]) -> float:
+    """How far a weekly series may move on the weeks `W` before the move is beyond its own normal noise: the larger of
+    the material change and NOISE_Z standard deviations of its four-week-ahead deviations over its last 60 regular
+    weeks, scaled to the length of the period. The territory screen's rule, one function so a plan is read the same way."""
+    hist = sorted(w for w in series if w < W[0] and w not in flagged_cal)[-60:]
+    devs = [series[w] / _mean([series[v] for v in hist[max(0, i - 4):i]]) - 1 for i, w in enumerate(hist) if i >= 4]
+    sigma = max(statistics.pstdev(devs), 0.04) if len(devs) > 8 else 0.08
+    return max(MATERIAL_CHANGE, NOISE_Z * sigma / min(len(W), 3) ** 0.5)
+
+
+def plan_within_normal_range(reg: Registry, brand_id: str, W: list[str], B: list[str], territory: str, plan: str) -> bool:
+    """The territory screen's materiality rule on one plan's reportable TRx (the brief's comparison weeks): the plan
+    is within its normal range unless its change reaches its own threshold (`normal_threshold`) and differs from the
+    territory's other plans by MATERIAL_GAP. A plan with no comparison weeks or no history is within range (nothing to
+    credit). No claims."""
+    if not (W and B):
+        return True
+    rows = reg.rows(f"select plan_id, week_start::varchar, sum(trx) from {q.RX} where product_id = '{brand_id}' "
+                    f"and territory_id = '{territory}' group by 1, 2")
+    plans: dict[str, dict[str, float]] = {}
+    for pid, w, x in rows:
+        plans.setdefault(pid, {})[w] = float(x)
+    own = plans.get(plan)
+    if not own or not all(w in own for w in [*W, *B]):
+        return True
+    others = [s for k, s in plans.items() if k != plan and all(w in s for w in [*W, *B])]
+    now, then = _mean([own[w] for w in W]), _mean([own[w] for w in B])
+    if not then:
+        return True
+    change = now / then - 1
+    peers_now, peers_then = sum(_mean([s[w] for w in W]) for s in others), sum(_mean([s[w] for w in B]) for s in others)
+    gap = change - (peers_now / peers_then - 1) if peers_then else 0.0
+    flagged_cal = {w for (w,) in reg.rows("select week_start::varchar from raw.calendar where holiday_flag = 1 or plan_year_reset = 1")}
+    return not (abs(change) >= normal_threshold(own, W, flagged_cal) and abs(gap) >= MATERIAL_GAP)
+
+
 def screen(reg: Registry, p: Period, details: dict | None = None):
     """Territories whose change is beyond their own normal noise and beyond their peers' change.
     `details`, when given, receives each screened territory's change, gap and threshold."""
@@ -570,10 +606,7 @@ def screen(reg: Registry, p: Period, details: dict | None = None):
         peers_x = sum(_mean([series[o][w] for w in W]) for o in ok if o != t)
         peers_b = sum(_mean([series[o][w] for w in B]) for o in ok if o != t)
         change, gap = x / b - 1, x / b - peers_x / peers_b if peers_b else 0
-        hist = sorted(w for w in series[t] if w < W[0] and w not in flagged_cal)[-60:]
-        devs = [series[t][w] / _mean([series[t][p] for p in hist[max(0, i - 4):i]]) - 1 for i, w in enumerate(hist) if i >= 4]
-        sigma = max(statistics.pstdev(devs), 0.04) if len(devs) > 8 else 0.08
-        threshold = max(MATERIAL_CHANGE, NOISE_Z * sigma / min(len(W), 3) ** 0.5)
+        threshold = normal_threshold(series[t], W, flagged_cal)
         material = abs(change) >= threshold and abs(gap) >= MATERIAL_GAP
         p.material[t] = material
         if details is not None:
@@ -583,12 +616,16 @@ def screen(reg: Registry, p: Period, details: dict | None = None):
         else:
             quiet.append(t)
     if (not focus or focus == "NATIONAL") and p.has("plan"):
-        for e in access_events(reg, None, W, brand_id=p.brand_id):
-            t = e["territory"]
+        rival_events = competitor_access_events(reg, None, W, brand_id=p.brand_id)  # competitive intelligence (brief-010 FR-001a)
+        for e in [*access_events(reg, None, W, brand_id=p.brand_id), *rival_events]:
+            t, rival = e["territory"], "product" in e
             if t in ok and not any(s["territory"] == t for s in found) and B:
                 plan_change = reg.scalar(q.pct_change(q.mean_weekly(W, plan=e["plan"], product=p.brand_id), q.mean_weekly(B, plan=e["plan"], product=p.brand_id)))
+                if rival and plan_change is not None and not (plan_change > 0 if e["restricted"] else plan_change < 0):
+                    continue  # a competitor's move counts when the plan's TRx runs the way it would push it
                 if plan_change is not None and abs(plan_change) >= 15:
-                    found.append({"territory": t, "kind": "plan", "impact": abs(reg.scalar(q.mean_weekly(W, plan=e["plan"], product=p.brand_id)) - reg.scalar(q.mean_weekly(B, plan=e["plan"], product=p.brand_id))), "plan": e["plan"]})
+                    found.append({"territory": t, "kind": "plan", "impact": abs(reg.scalar(q.mean_weekly(W, plan=e["plan"], product=p.brand_id)) - reg.scalar(q.mean_weekly(B, plan=e["plan"], product=p.brand_id))), "plan": e["plan"],
+                                  **({"competitor": True} if rival else {})})
                     quiet = [x for x in quiet if x != t]
     found.sort(key=lambda s: -s["impact"])
     return found, quiet
