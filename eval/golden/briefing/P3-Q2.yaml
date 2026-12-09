@@ -20,6 +20,7 @@ definition:
   measure: trx
   grain: [national, territory, plan, channel, specialty]
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Diana, I want expected seasonal dips labelled, so that I am not pulled into false alarms.
 given: two holiday weeks with lower business days.
 when: the brief runs.
@@ -99,3 +100,6 @@ findings:
   withheld: false
   reviewed: true
 source: docs/planning/user-stories.md#P3-Q2
+must_say:
+  phrases:
+  - Thanksgiving

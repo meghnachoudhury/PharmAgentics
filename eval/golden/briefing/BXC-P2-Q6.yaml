@@ -26,6 +26,7 @@ definition:
   - channel
   - specialty
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Marcus, I want time saved and errors counted side by side, so that I adopt the agent on evidence.
 given: a held-out stretch of weeks that includes artifacts and holidays.
 when: every version of the Lipidara (BXC) brief runs on it.
@@ -74,5 +75,6 @@ must_say:
   - the run measures it|run measures it
   - feed artifacts
   - critical error
+  - Labor Day
   reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P2-Q6

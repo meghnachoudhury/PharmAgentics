@@ -26,6 +26,7 @@ definition:
   - channel
   - specialty
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Diana, I want expected seasonal dips labelled, so that I am not pulled into false alarms.
 given: two holiday weeks with lower business days.
 when: the Lipidara (BXC) brief runs.
@@ -113,5 +114,6 @@ findings:
 must_say:
   phrases:
   - calendar|holiday
+  - Thanksgiving
   reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P3-Q2

@@ -15,6 +15,7 @@ definition:
   measure: trx
   grain: [national, territory, plan, channel, specialty]
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: An analyst compares holiday weeks with the corresponding reporting weeks one year earlier.
 given: The holiday weeks of December 2025 and the same reporting weeks last year.
 when: The analyst selects the same weeks last year.
@@ -43,3 +44,6 @@ findings:
   withheld: false
   reviewed: true
 source: specs/brief-007-windows-and-evidence/spec.md#FR-014
+must_say:
+  phrases:
+  - Christmas

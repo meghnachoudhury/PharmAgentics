@@ -20,6 +20,7 @@ definition:
   measure: trx
   grain: [national, territory, plan, channel, specialty]
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Ace, I want a territory I ask about read against its own normal range and its recent history, so that a recovery is not reported as a new promotion push.
 given: Southeast's rep coverage lapsed from 2026-08-03 to 2026-08-31 (calls 15 to 26 a week) and came back in September.
 when: the analyst asks about Southeast for the week of 2026-10-05.

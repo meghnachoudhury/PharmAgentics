@@ -26,6 +26,7 @@ definition:
   - channel
   - specialty
   relative_to: other_territories
+  holiday_weeks: keep
 story_text: As Diana, I want continuing stories marked with their trend, so that repeated alarms don't erode attention.
 given: a story that has run for months.
 when: the Lipidara (BXC) brief runs.
@@ -154,5 +155,6 @@ findings:
 must_say:
   phrases:
   - continuing
+  - Labor Day
   reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P3-Q4
