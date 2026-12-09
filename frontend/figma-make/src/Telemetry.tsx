@@ -299,9 +299,11 @@ function Verdict({ v, target }: { v: number, target?: number }) {
   if (target == null) return null
   return v >= target ? <span className="ml-1.5 text-xs font-medium text-ok">met</span> : <span className="ml-1.5 text-xs font-medium text-amber">not met</span>
 }
-function Score({ v, target, note }: { v: number | undefined, target?: number, note?: (v: number) => string }) {
+// `partial`: the figure is shown without a met / not met verdict, because what it tests is narrower than the target
+// means (the holdout findings: place and direction, not yet the driver verdicts). Michael, 2026-12-09: no bare 100%.
+function Score({ v, target, note, partial }: { v: number | undefined, target?: number, note?: (v: number) => string, partial?: boolean }) {
   if (v == null) return <span className="text-muted">{"–"}<span className="sr-only"> no run</span></span>
-  return <><span className="tabular-nums"><RollIn text={share(v, target)}/></span><Verdict v={v} target={target}/>
+  return <><span className="tabular-nums"><RollIn text={share(v, target)}/></span>{partial ? <span className="ml-1.5 text-xs font-medium text-muted">partial test</span> : <Verdict v={v} target={target}/>}
     {note && <span className="mt-1 block max-w-[16rem] text-xs text-muted sm:text-left">{note(v)}</span>}</>
 }
 
@@ -313,7 +315,7 @@ function Summary({ t }: { t: T }) {
     ["Key facts found, development", <Score v={l.dev && l.dev.metrics.key_fact_recall_pooled} target={kf}/>],
     ["Key facts found, holdout", <Score v={l.hold && l.hold.metrics.key_fact_recall_pooled} target={kf}/>],
     ["Findings found, development", <Score v={l.dev && l.dev.metrics.finding_recall_pooled} target={fi}/>],
-    ["Findings found, holdout", <Score v={l.hold && l.hold.metrics.finding_recall_pooled} target={fi} note={holdoutFindingsNote}/>],
+    ["Findings found, holdout", <Score v={l.hold && l.hold.metrics.finding_recall_pooled} target={fi} note={holdoutFindingsNote} partial/>],
   ]
   // The holdout's size, from the held-out runs: the questions each brand was asked, once, whichever engine answered
   const asked = new Map<string, number>()
