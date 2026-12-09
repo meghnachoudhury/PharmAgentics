@@ -7,7 +7,7 @@ scenario: null
 split: dev
 status: draft
 question: Where should the next dollar go?
-review_note: The story states no period; add the weeks to the question before freezing.
+review_note: The story states no period; add the weeks to the question before freezing. Golden audit 2026-12-08 (ruling R2) - the Southeast trend loss is restated like for like.
 period: null
 anchor: Great Lakes and Southeast together
 definition:
@@ -24,7 +24,7 @@ story_text: As Magdalena, I want budget arguments grounded in evidence, so that 
 given: two lapses where calls and digital fell together.
 when: the brief writes next steps.
 then: it recommends discussing backfill for open coverage with sales operations, at territory level, and says the rep and digital effects cannot be separated.
-reference_answer: 'The data supports one conclusion: keep promotion running in a territory when coverage lapses. Both gaps cost 119.5 to 199.9 BXA TRx a week relative to other territories and largely recovered when coverage returned. It cannot rank channels or price a dollar, because digital impressions fell along with calls and there is no spend data.'
+reference_answer: 'The data supports one conclusion: keep promotion running in a territory when coverage lapses. Both gaps cost 119.5 to 176.6 BXA TRx a week relative to other territories and largely recovered when coverage returned. It cannot rank channels or price a dollar, because digital impressions fell along with calls and there is no spend data.'
 must_not_say:
   text: a cost per incremental prescription, or any rep-level line.
   phrases: []
@@ -40,8 +40,8 @@ facts:
   role: context
   reviewed: false
 - id: se_trend_loss_per_week
-  value: 199.9
-  sql: 'select -((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') - (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') * (1 + (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1)) / 100.0))'
+  value: 176.6
+  sql: 'select -((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') - (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') * (1 + (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1)) / 100.0))'
   role: context
   reviewed: false
 findings:

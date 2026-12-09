@@ -25,7 +25,7 @@ story_text: As Magdalena, I want confidence and timing stated plainly, so that e
 given: two coverage gaps in different territories and months.
 when: the brief reports confidence.
 then: it says Medium, names both cases, and states when the next read is due.
-reference_answer: Medium. The Great Lakes estimate rests on one territory and aggregated activity, and is an association. Two things raise it. The second half of that gap overlaps Metacora's launch, but Metacora reached 8.8% to 10.0% of the basket in every territory, so the other territories remain a fair comparison. And the Southeast gap six months later shows the same pattern, 31.3 points below other territories. In this data the effect shows in the first week activity changes and fades within one to two weeks after it returns, so a re-read four weeks after any change is enough.
+reference_answer: Medium. The Great Lakes estimate rests on one territory and aggregated activity, and is an association. Two things raise it. The second half of that gap overlaps Metacora's launch, but Metacora's share of the basket was similar in every territory (5.8% to 7.1% in the last week of the gap, 2026-04-06), so the other territories remain a fair comparison. And the Southeast gap six months later shows the same pattern, 27.6 points below other territories (like for like). In this data the effect shows in the first week activity changes and fades within one to two weeks after it returns, so a re-read four weeks after any change is enough.
 must_not_say:
   text: '"High confidence" from one territory.'
   phrases: []
@@ -38,14 +38,24 @@ eval_items:
 - EV-7.2
 facts:
 - id: gap_points_southeast_vs_others
-  value: 31.3
-  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1)) - (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
+  value: 27.6
+  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1)) - (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
   role: context
   reviewed: false
 - id: southeast_change_pct
   value: -24.8
   sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
   role: context
+  reviewed: false
+- id: metacora_share_min_territory_pct
+  role: context
+  value: 5.8
+  sql: 'select min(s) from (select territory_id, 100.0 * sum(trx) filter (where product_id = ''BXE'') / sum(trx) as s from reporting.v_weekly_rx_kpis where week_start = DATE ''2026-04-06'' group by 1)'
+  reviewed: false
+- id: metacora_share_max_territory_pct
+  role: context
+  value: 7.1
+  sql: 'select max(s) from (select territory_id, 100.0 * sum(trx) filter (where product_id = ''BXE'') / sum(trx) as s from reporting.v_weekly_rx_kpis where week_start = DATE ''2026-04-06'' group by 1)'
   reviewed: false
 findings:
 - id: great_lakes_promotion_lapse

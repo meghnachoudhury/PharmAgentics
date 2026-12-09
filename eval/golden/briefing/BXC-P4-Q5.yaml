@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2025-08-04 to 2025-10-27, Mid-Atlantic: How confident is the estimate, and when will we know more?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R1) - the Mid-Atlantic Part D plan's rise is within the normal range of plan-level changes, so it is no longer an expected finding and its figures are context; the competitor's access change is competitive intelligence. The next-read phrase now accepts any wording of when the next read is due.
 period: weeks of 2025-08-04 to 2025-10-27, Mid-Atlantic
 anchor: Confidence in the Mid-Atlantic plan estimate (Lipidara)
 definition:
@@ -30,8 +30,8 @@ definition:
 story_text: As Magdalena, I want confidence and timing stated plainly, so that early reads don't mislead the budget.
 given: one plan in one territory, one competitor access change and one reversal.
 when: the Lipidara (BXC) brief reports confidence.
-then: it says Low, names the single plan, says the figure is an association, and states when the next read is due.
-reference_answer: 'Low. The Mid-Atlantic estimate rests on one plan in one territory and is an association. From 2025-08-04 to 2025-10-27 (Labor Day week left out), Lipidara TRx on the plan rose 21.1% against the summer, 9.6 points more than the territory''s other plans (11.5%). At most, that gap is what a competitor''s tier change on 2025-08-01 could account for. The one test the data offers did not confirm it: when Cardiovela''s tier went back to 2 on 2025-11-01, Lipidara''s plan TRx kept rising (13.3% above August to October, against 8.4% for the other plans). In this data a formulary change shows within the first week, so a re-read four weeks after the plan''s next change is enough.'
+then: it says Low, names the single plan, says the figure is an association inside the normal range of plans, and states when the next read is due.
+reference_answer: 'Low. The Mid-Atlantic estimate rests on one plan in one territory and is an association. From 2025-08-04 to 2025-10-27 (Labor Day week left out), Lipidara TRx on the plan rose 21.1% against the summer, 9.6 points more than the territory''s other plans (11.5%), which is within the normal range of plan-level changes (standard deviation 10.7 points across the other 63 plans). Mid-Atlantic as a whole rose 13.9%. At most, that gap is what a competitor''s tier change on 2025-08-01 could account for. The one test the data offers did not confirm it: when Cardiovela''s tier went back to 2 on 2025-11-01, Lipidara''s plan TRx kept rising (13.3% above August to October, against 8.4% for the other plans). In this data a formulary change shows within the first week, so a re-read four weeks after the plan''s next change is enough.'
 must_not_say:
   text: '"High confidence" from one plan.'
   phrases: []
@@ -44,13 +44,13 @@ eval_items:
 - EV-7.2
 facts:
 - id: plan_change_pct
-  role: must
+  role: context
   value: 21.1
   sql: select 100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28') - 1)
   reviewed: false
   needs: plan_cut
 - id: ma_other_plans_change_pct
-  role: must
+  role: context
   value: 11.5
   sql: select 100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28') - 1)
   reviewed: false
@@ -83,12 +83,33 @@ facts:
   sql: select formulary_tier from raw.access_status_monthly where month = DATE '2025-11-01' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and product_id = 'BXA'
   reviewed: false
   needs: plan_cut
+- id: ma_change_pct
+  role: must
+  value: 13.9
+  sql: with ok as (select territory_id from reporting.v_feed_health where (week_start between DATE '2025-06-02' and DATE '2025-07-28' or week_start between DATE '2025-08-04' and DATE '2025-10-27') group by 1 having count(*) = 22 and count(*) filter (where health_status = 'PASS') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01' and territory_id = 'MID_ATLANTIC' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-06-02' and DATE '2025-07-28' and territory_id = 'MID_ATLANTIC' and territory_id in (select territory_id from ok)) / 9.0) - 1)
+  reviewed: false
+- id: other_plans_mean_change_pct
+  role: context
+  value: 11.9
+  sql: select avg(ch) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1'
+  reviewed: false
+- id: other_plans_change_sd_points
+  role: context
+  value: 10.7
+  sql: select stddev_samp(ch) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1'
+  reviewed: false
+- id: plans_rising_more_than_the_plan
+  role: context
+  value: 12
+  sql: select count(*) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where ch > (select ch from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1')
+  reviewed: false
 findings: []
 must_say:
   phrases:
   - Low
   - one plan|single plan
   - association
-  - four weeks after|re-read four weeks
+  - four weeks after|re-read four weeks|re-read in four weeks|next read
+  reviewed: false
   reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P4-Q5

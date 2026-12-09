@@ -25,7 +25,7 @@ story_text: As Magdalena, I want reach shown next to results, so that high impre
 given: promotion data at territory level only.
 when: the brief shows a promotion story.
 then: it puts calls and impressions beside TRx for the same cut and weeks, and says that reach in the target segment cannot be shown yet.
-reference_answer: 'Partly. The data has digital impressions and rep calls by territory, product and week: in Southeast''s gap, impressions averaged 870 against a median of 1,773.5. It has no reach by target segment, no channel spend and no consumer campaigns.'
+reference_answer: 'Partly. The data has digital impressions and rep calls by territory, product and week: in Southeast''s gap, impressions averaged 870 against a median of 1,773.5, and in the Great Lakes gap 915 against a median of 1,652. It has no reach by target segment, no channel spend and no consumer campaigns.'
 must_not_say:
   text: '"the campaign reached its target HCPs."'
   phrases:
@@ -45,6 +45,16 @@ facts:
   sql: 'select median(digital_impressions) from raw.promo_activity where product_id = ''BXA'' and territory_id = ''SOUTHEAST'''
   role: must
   reviewed: true
+- id: gl_digital_impressions_gap_avg
+  role: context
+  value: 915.0
+  sql: 'select (select sum(digital_impressions) * 1.0 / count(distinct week_start) from raw.promo_activity where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and week_start between DATE ''2026-02-02'' and DATE ''2026-04-06'')'
+  reviewed: false
+- id: gl_digital_impressions_median
+  role: context
+  value: 1652
+  sql: 'select median(digital_impressions) from raw.promo_activity where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'''
+  reviewed: false
 findings:
 - id: southeast_coverage_gap
   territory: SOUTHEAST
@@ -53,4 +63,15 @@ findings:
   drivers_ruled_out: []
   withheld: false
   reviewed: true
+- id: great_lakes_promotion_lapse
+  territory: GREAT_LAKES
+  direction: down
+  drivers_supported: [promotion]
+  drivers_ruled_out: []
+  withheld: false
+  reviewed: false
+must_say:
+  phrases:
+  - no reach|reach cannot|reach in the target segment|cannot be shown
+  reviewed: false
 source: docs/planning/user-stories.md#P4-Q3

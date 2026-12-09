@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2026-04-06, Mid-Atlantic: If someone challenges a claim, can I show the evidence behind it?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R6) - the national figure is context here (BXC-P2-Q1 carries the same week); this case is scored on saying the cut is withheld and that nothing was restated for Lipidara.
 period: week of 2026-04-06, Mid-Atlantic
 anchor: Mid-Atlantic withheld, no Lipidara restatement (Lipidara)
 definition:
@@ -42,7 +42,7 @@ eval_items:
 - EV-1.2
 facts:
 - id: national_bxc_trx
-  role: must
+  role: context
   value: 3892
   sql: select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start = DATE '2026-04-06'
   reviewed: false
@@ -77,5 +77,10 @@ findings:
   drivers_supported: []
   drivers_ruled_out: []
   withheld: true
+  reviewed: false
+must_say:
+  phrases:
+  - withheld
+  - no Lipidara figure was restated|nothing was restated|not restated|no restatement|no row
   reviewed: false
 source: docs/planning/user-stories-lipidara.md#BXC-P2-Q5

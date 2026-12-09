@@ -7,7 +7,7 @@ scenario: null
 split: dev
 status: draft
 question: Which geographies, segments and channels responded, and which did not?
-review_note: The story states no period; add the weeks to the question before freezing.
+review_note: The story states no period; add the weeks to the question before freezing. Golden audit 2026-12-08 (rulings R6 and R7) - the two small-cell segment figures are context and the two territory totals are must facts.
 period: null
 anchor: Great Lakes and Southeast splits
 definition:
@@ -26,8 +26,8 @@ when: the brief reports them.
 then: it shows each territory by channel and specialty against the rest of the country, and flags small cells (cash is 36 to 49 TRx a week) as noisy.
 reference_answer: |-
   Both coverage gaps hit broadly rather than in one channel.
-  Great Lakes (2026-02-02 to 2026-02-23, against January): cash −31%, Medicaid −25%, commercial −14%, Medicare Part D −12%; cardiology and internal medicine −20%, primary care −17%, endocrinology +3%. Other territories rose 1.1%.
-  Southeast (2026-08-03 to 2026-08-31, against July): commercial −30%, cash −26%, Medicaid and Medicare Part D −21%; endocrinology −30%, internal medicine −29%, cardiology −26%, primary care −20%. Other territories rose 6.5%.
+  Great Lakes (2026-02-02 to 2026-02-23, against January) fell 16.5% in total: cash −31%, Medicaid −25%, commercial −14%, Medicare Part D −12%; cardiology and internal medicine −20%, primary care −17%, endocrinology +3%. Other territories rose 1.1%.
+  Southeast (2026-08-03 to 2026-08-31, against July) fell 24.8% in total: commercial −30%, cash −26%, Medicaid and Medicare Part D −21%; endocrinology −30%, internal medicine −29%, cardiology −26%, primary care −20%. Other territories rose 2.8% (like for like, without Great Lakes).
 must_not_say:
   text: '"cash patients respond most to promotion" from a 49-prescription base.'
   phrases: []
@@ -41,7 +41,7 @@ facts:
 - id: gl_cash_change_pct
   value: -31
   sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and payer_channel = ''CASH'' and week_start between DATE ''2026-02-02'' and DATE ''2026-02-23'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and payer_channel = ''CASH'' and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') - 1))'
-  role: must
+  role: context
   reviewed: true
   needs: segment_pct
 - id: gl_medicaid_change_pct
@@ -82,7 +82,7 @@ facts:
 - id: se_commercial_change_pct
   value: -30
   sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and payer_channel = ''COMMERCIAL'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and payer_channel = ''COMMERCIAL'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
-  role: must
+  role: context
   reviewed: true
   needs: segment_pct
 - id: se_cash_change_pct
@@ -126,9 +126,19 @@ facts:
   role: context
   reviewed: false
 - id: se_other_territories_change_pct
-  value: 6.5
-  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
+  value: 2.8
+  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id <> ''SOUTHEAST'' and territory_id not in (select territory_id from reporting.v_feed_health where health_status <> ''PASS'' and (week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'' or week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'')) and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
   role: context
+  reviewed: false
+- id: gl_change_pct
+  role: must
+  value: -16.5
+  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and week_start between DATE ''2026-02-02'' and DATE ''2026-02-23'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''GREAT_LAKES'' and week_start between DATE ''2026-01-05'' and DATE ''2026-01-26'') - 1))'
+  reviewed: false
+- id: se_change_pct
+  role: must
+  value: -24.8
+  sql: 'select (100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-08-03'' and DATE ''2026-08-31'') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and territory_id = ''SOUTHEAST'' and week_start between DATE ''2026-07-06'' and DATE ''2026-07-27'') - 1))'
   reviewed: false
 findings:
 - id: great_lakes_promotion_lapse

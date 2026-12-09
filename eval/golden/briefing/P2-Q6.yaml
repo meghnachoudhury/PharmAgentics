@@ -7,7 +7,7 @@ scenario: null
 split: dev
 status: draft
 question: Is this freeing my team's time without risking our credibility?
-review_note: The story states no period; add the weeks to the question before freezing.
+review_note: The story states no period; add the weeks to the question before freezing. Golden audit 2026-12-08 (ruling R3) - with no period or territory the case has no facts and is scored only on its must-say phrases.
 period: null
 anchor: Held-out stretch with artifacts and holidays
 definition:
