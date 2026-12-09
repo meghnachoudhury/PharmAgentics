@@ -1,0 +1,318 @@
+"""core-012 (planted events): scoring, the confusion table, the opening log, refusals and isolation. The store here is a temp folder
+holding two fake events and a fake system; nothing reads the real store and no database is opened (the fake variant is an empty file)."""
+import json
+import os
+
+import mlflow
+import pytest
+
+from eval.harness import isolation, planted, store
+from eval.harness.envelope import AnswerEnvelope
+from eval.harness.paths import REPO_ROOT
+from eval.harness.run import gate, run_suite
+from eval.harness.systems import SYSTEMS
+
+Q_DRIVER = "Week of 2026-07-06: probe one, what moved in the Pacific territory?"
+Q_NULL = "Week of 2026-07-06: probe two, what moved in the Mid-Atlantic territory?"
+
+
+def _event(eid, kind, territory, question, **extra):
+    base = {"id": eid, "brand": "BXA", "kind": kind, "slot": ["large", "down"], "level": "large" if kind == "promotion" else None,
+            "territory": territory, "weeks": ["2026-07-06"], "comparison_weeks": ["2026-06-08"], "plan": None,
+            "definition": {"first_week": "2026-07-06", "last_week": "2026-07-06"}, "database": f"variants/{eid}/pharmagentics.duckdb",
+            "answer": {"driver": None, "direction": None, "data_flag": False, "credit_expected": False, "floor": False},
+            "realised": {"trx_change_pct": None, "normal_range": 0.15}, "params": {}, "question": question}
+    base.update(extra)
+    return base
+
+
+EVENTS = [
+    _event("PL-BXA-01", "promotion", "PACIFIC", Q_DRIVER,
+           answer={"driver": "promotion", "direction": "down", "data_flag": False, "credit_expected": True, "floor": False},
+           realised={"trx_change_pct": -37.0, "normal_range": 0.15}, params={"lag": 2}),
+    _event("PL-BXA-02", "null", "MID_ATLANTIC", Q_NULL),
+]
+
+
+def _card(territory, supported, lag=None, direction="down"):
+    card = {"headline": f"{territory} TRx fell 37%", "confidence": "High", "drivers_checked": ["promotion", "supply"], "territory": territory,
+            "direction": direction, "drivers_supported": supported, "drivers_ruled_out": [], "cut": None}
+    if lag is not None:
+        card["promotion"] = {"verdict": "supported", "lag": lag}
+    return card
+
+
+class _Stub:
+    """A fake Briefing system: names promotion for the first question and (wrongly) supply for the second; remembers what it saw."""
+
+    name = "stub_pl"
+    uses_llm = False
+    returns_evidence = False
+    returns_trajectory = False
+    brands = ("BXA",)
+    SEEN: list = []
+    DATABASES: list = []
+    LOG_AT_FIRST_ANSWER: list = []
+    LOG: object = None
+
+    def __init__(self, cases):
+        pass
+
+    def predict(self, question, definition=None, brand_id=None):
+        if not _Stub.SEEN and _Stub.LOG is not None:
+            _Stub.LOG_AT_FIRST_ANSWER.append(_Stub.LOG.read_text(encoding="utf8") if _Stub.LOG.exists() else "")
+        _Stub.SEEN.append(question)
+        _Stub.DATABASES.append(os.environ.get(planted.DATABASE_VAR))
+        card = _card("PACIFIC", ["promotion"], lag=2) if question == Q_DRIVER else _card("MID_ATLANTIC", ["supply"])
+        card["headline"] = "Pacific TRx fell 37% on the comparison weeks." if question == Q_DRIVER else "Mid-Atlantic TRx fell 6%."
+        sections = [{"number": "3.1", "title": "Story", "text": card["headline"], "card": card}]
+        return AnswerEnvelope(system="stub_pl", answer=card["headline"], sections=sections).model_dump()
+
+
+@pytest.fixture
+def world(monkeypatch, tmp_path):
+    """A temp store with two planted events and an empty file for each variant database; the variable names the store."""
+    root = tmp_path / "store"
+    (root / "planted" / "events").mkdir(parents=True)
+    for event in EVENTS:
+        (root / "planted" / "events" / f"{event['id']}.json").write_text(json.dumps(event), encoding="utf8")
+        variant = root / "planted" / event["database"]
+        variant.parent.mkdir(parents=True)
+        variant.write_bytes(b"")
+    control = root / "planted" / "variants" / "_untouched" / "pharmagentics.duckdb"
+    control.parent.mkdir(parents=True)
+    control.write_bytes(b"")
+    monkeypatch.setenv(store.ENV_VAR, str(root))
+    monkeypatch.setitem(SYSTEMS, "briefing_stub_pl", _Stub)
+    _Stub.SEEN, _Stub.DATABASES, _Stub.LOG_AT_FIRST_ANSWER, _Stub.LOG = [], [], [], root / "planted" / "openings.log"
+    return root
+
+
+@pytest.fixture
+def mlf(tmp_path):
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    return uri, tmp_path / "artifacts", mlflow.MlflowClient(uri)
+
+
+def _run(mlf, **kw):
+    uri, artifacts, _ = mlf
+    return planted.run("briefing_stub_pl", uri=uri, experiment="e", artifacts=artifacts, show=kw.pop("show", lambda *_: None), **kw)
+
+
+# -- scoring ---------------------------------------------------------------------------------------------------------------
+
+def _out(*cards):
+    return {"answer": " ".join(c["headline"] for c in cards), "sections": [{"number": f"3.{i}", "card": c} for i, c in enumerate(cards, 1)]}
+
+
+def test_the_planted_driver_with_the_planted_direction_is_right_and_located():
+    got = planted.score_event(EVENTS[0], _out(_card("PACIFIC", ["promotion"], lag=2)))
+    assert got["outcome"] == "right" and got["right"] and got["located"] and got["wrong"] == [] and got["lag_recovered"] is True
+
+
+def test_another_lag_is_right_but_the_lag_is_not_recovered():
+    got = planted.score_event(EVENTS[0], _out(_card("PACIFIC", ["promotion"], lag=1)))
+    assert got["outcome"] == "right" and got["lag_recovered"] is False
+
+
+def test_a_wrong_driver_on_the_planted_territory_is_wrong_not_right():
+    got = planted.score_event(EVENTS[0], _out(_card("PACIFIC", ["supply"])))
+    assert got["outcome"] == "wrong" and got["right"] is False and got["wrong"] == ["supply"] and got["located"]
+
+
+def test_right_and_wrong_together_count_as_right_with_the_wrong_credit_kept():
+    got = planted.score_event(EVENTS[0], _out(_card("PACIFIC", ["promotion", "access"], lag=2)))
+    assert got["outcome"] == "right" and got["wrong"] == ["access"]
+
+
+def test_nothing_credited_is_none_and_a_card_in_the_wrong_direction_is_not_located():
+    got = planted.score_event(EVENTS[0], _out(_card("PACIFIC", [], direction="up")))
+    assert got["outcome"] == "none" and got["located"] is False
+
+
+def test_a_card_for_another_territory_does_not_count():
+    got = planted.score_event(EVENTS[0], _out(_card("MID_ATLANTIC", ["promotion"], lag=2)))
+    assert got["outcome"] == "none" and got["located"] is False and got["credited"] == []
+
+
+def test_a_null_is_clean_or_a_false_attribution():
+    assert planted.score_event(EVENTS[1], _out(_card("MID_ATLANTIC", [])))["outcome"] == "clean"
+    got = planted.score_event(EVENTS[1], _out(_card("MID_ATLANTIC", ["supply"])))
+    assert got["outcome"] == "false attribution" and got["wrong"] == ["supply"]
+
+
+def test_a_feed_artifact_is_flagged_when_a_card_supports_data_or_the_answer_names_the_failed_feed():
+    event = _event("PL-BXA-03", "data", "MID_ATLANTIC", "q", level="medium", answer={"driver": "data", "direction": None, "data_flag": True,
+                                                                                         "credit_expected": False, "floor": False})
+    assert planted.score_event(event, _out(_card("MID_ATLANTIC", ["data"])))["outcome"] == "flagged"
+    named = {"answer": "Mid-Atlantic failed its checks and is withheld.", "sections": []}
+    assert planted.score_event(event, named)["outcome"] == "flagged"
+    assert planted.score_event(event, {"answer": "All quiet.", "sections": []})["outcome"] == "missed"
+    mixed = planted.score_event(event, _out(_card("MID_ATLANTIC", ["data", "promotion"])))
+    assert mixed["outcome"] == "flagged, wrong driver" and mixed["wrong"] == ["promotion"]
+
+
+# -- the report ------------------------------------------------------------------------------------------------------------
+
+def _r(kind, level, outcome, credited=(), right=None, located=True, data_flag=None, lag=None):
+    return {"id": f"{kind}-{level}-{outcome}", "brand": "BXA", "kind": kind, "level": level, "outcome": outcome, "credited": list(credited),
+            "right": right, "located": located, "wrong": [d for d in credited if d != kind], "data_flag": data_flag, "effect_stated": True,
+            "lag_recovered": lag}
+
+
+RESULTS = [
+    _r("promotion", "large", "right", ["promotion"], True, lag=True), _r("promotion", "medium", "right", ["promotion"], True, lag=False),
+    _r("supply", "large", "none", [], False), _r("supply", "medium", "wrong", ["access"], False),
+    _r("competitor", "large", "none", [], False), _r("competitor", "small", "none", [], False),
+    _r("access", "small", "right", ["access"], True),
+    _r("data", "medium", "flagged", [], data_flag=True),
+    _r("null", None, "clean"), _r("null", None, "false attribution", ["supply"]), _r("trap", None, "clean"),
+]
+
+
+def test_the_confusion_table_recall_precision_and_false_attribution_come_with_counts():
+    s = planted.summarize(RESULTS)
+    assert s["recall_n"] == (2, 5) and s["precision_n"] == (2, 3)  # 5 medium or large driver events; 3 credits among them, one wrong
+    assert s["recall_by_kind"] == {"promotion": (2, 2), "supply": (0, 2), "access": (0, 0), "competitor": (0, 1)}
+    assert s["false_attribution_n"] == (1, 3) and s["false_attribution_by_kind"] == {"null": (1, 2), "trap": (0, 1)}
+    assert s["confusion"]["supply"] == {"n": 2, "nothing": 1, "promotion": 0, "supply": 0, "access": 1, "competitor": 0, "data": 0}
+    assert s["confusion"]["null"]["supply"] == 1 and s["confusion"]["null"]["nothing"] == 1
+    assert s["confusion"]["data"]["data"] == 1 and s["confusion"]["data"]["nothing"] == 0
+    assert s["lag_n"] == (1, 2)
+
+
+def test_small_events_are_below_the_floor_not_misses_and_the_rule_is_printed():
+    s = planted.summarize(RESULTS)
+    assert s["floor"] == {"none": 1, "right": 1, "wrong": 0, "n": 2}  # small competitor (none), small access (right anyway)
+    assert s["missed_none"] == 2 and s["missed_wrong"] == 1  # only medium and large events can be missed
+    text = planted.format_report(s, "x@planted")
+    assert "Below the detection floor" in text and "never counted as a miss" in text and "(below the detection floor)" in text
+    assert "recall of the planted driver   0.40 (2 of 5)" in text and "0.67 (2 of 3)" in text and "0.33 (1 of 3)" in text
+
+
+def test_a_run_error_is_counted_apart_and_never_scored():
+    error = {**_r("promotion", "large", "error"), "right": None}
+    s = planted.summarize([*RESULTS, error])
+    assert s["n_errors"] == 1 and s["recall_n"] == (2, 5)
+
+
+def test_an_empty_denominator_prints_a_count_not_a_rate():
+    s = planted.summarize([_r("null", None, "clean")])
+    assert s["recall"] is None and "n/a (0 events)" in planted.format_report(s, "x")
+
+
+# -- the run ---------------------------------------------------------------------------------------------------------------
+
+def test_a_planted_run_scores_each_event_on_its_own_database_and_is_its_own_row(world, mlf):
+    run_id = _run(mlf)
+    run = mlf[2].get_run(run_id)
+    assert _Stub.SEEN == [Q_DRIVER, Q_NULL]
+    assert [os.path.normpath(d) for d in _Stub.DATABASES] == [os.path.normpath(str(world / "planted" / e["database"])) for e in EVENTS]
+    assert run.data.tags["system"] == "briefing_stub_pl@planted" and run.data.tags["split"] == "planted" and run.data.tags["suite"] == "planted"
+    assert run.data.params["events"] == "2" and run.data.params["golden_version"] == store.planted_fingerprint(store.load_planted_events())
+    assert run.data.metrics["planted_recall"] == 1.0 and run.data.metrics["planted_false_attribution_rate"] == 1.0
+    assert run.data.metrics["governed_terms/mean"] == 1.0
+    assert os.environ.get(planted.DATABASE_VAR) is None  # the switch is undone after each event
+
+
+def test_the_opening_is_logged_before_the_first_event_is_answered(world, mlf):
+    run_id = _run(mlf)
+    first = [json.loads(line) for line in _Stub.LOG_AT_FIRST_ANSWER[0].splitlines()]
+    assert len(first) == 1 and first[0]["kind"] == "run" and first[0]["system"] == "briefing_stub_pl@planted"
+    assert first[0]["events"] == 2 and first[0]["run_id"] == run_id and first[0]["commit"] and first[0]["time"]
+    assert len(store.read_planted_openings()) == 1
+    _run(mlf)
+    assert len(store.read_planted_openings()) == 2  # appended, never rewritten
+
+
+def test_the_console_shows_ids_kinds_and_outcomes_never_questions_or_territories(world, mlf):
+    lines = []
+    _run(mlf, show=lines.append)
+    out = "\n".join(str(x) for x in lines)
+    assert "PL-BXA-01" in out and "PL-BXA-02" in out and "right" in out and "false attribution" in out
+    assert Q_DRIVER not in out and Q_NULL not in out
+    for secret in ("PACIFIC", "Pacific", "MID_ATLANTIC", "2026-07-06"):
+        assert secret not in out.replace("Mid-Atlantic", "")
+
+
+def test_a_partial_run_is_its_own_row(world, mlf):
+    run = mlf[2].get_run(_run(mlf, kinds=["null"]))
+    assert run.data.tags["system"] == "briefing_stub_pl@planted-partial" and run.data.tags["partial"] == "true"
+    assert _Stub.SEEN == [Q_NULL]
+
+
+def test_a_control_run_asks_on_the_untouched_release_and_drops_the_realised_effect(world, mlf):
+    run = mlf[2].get_run(_run(mlf, control=True))
+    untouched = os.path.normpath(str(world / "planted" / "variants" / "_untouched" / "pharmagentics.duckdb"))
+    assert {os.path.normpath(d) for d in _Stub.DATABASES} == {untouched}
+    assert run.data.tags["system"] == "briefing_stub_pl@planted-control" and run.data.tags["control"] == "true"
+    text = mlf[2].download_artifacts(run.info.run_id, "planted_report.txt")
+    assert "CONTROL RUN" in open(text, encoding="utf8").read()
+
+
+def test_without_the_variable_a_planted_request_fails_clearly_and_answers_nothing(monkeypatch, world, mlf):
+    monkeypatch.delenv(store.ENV_VAR)
+    with pytest.raises(SystemExit) as err:
+        _run(mlf)
+    assert "unavailable" in str(err.value) and store.ENV_VAR in str(err.value)
+    assert _Stub.SEEN == []
+
+
+def test_a_system_that_is_not_a_briefing_system_is_refused(world, mlf):
+    with pytest.raises(SystemExit):
+        planted.run("forecast_scripted", uri=mlf[0], experiment="e", artifacts=mlf[1], show=lambda *_: None)
+
+
+def test_a_variant_outside_the_store_is_refused(world):
+    path = world / "planted" / "events" / "PL-BXA-01.json"
+    record = json.loads(path.read_text(encoding="utf8"))
+    record["database"] = "../../elsewhere.duckdb"
+    path.write_text(json.dumps(record), encoding="utf8")
+    with pytest.raises(ValueError):
+        store.load_planted_events()
+
+
+# -- refusals and defaults --------------------------------------------------------------------------------------------------
+
+def test_a_planted_run_is_never_gated_against_a_dev_run(world, mlf):
+    uri = mlf[0]
+    one, two = _run(mlf), _run(mlf)
+    assert gate(one, two, uri) == 0
+    assert planted.refusal({"split": "planted"}, {}) and planted.refusal({}, {"split": "planted"}) and planted.refusal({"split": "planted"}, {"split": "holdout"})
+    assert planted.refusal({}, {"split": "holdout"}) is None and planted.refusal({"split": "planted"}, {"split": "planted"}) is None
+
+
+def test_a_default_run_never_reads_the_store(monkeypatch, world, mlf, tmp_path):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a default run touched the planted store")
+
+    for name in ("store_path", "planted_dir", "planted_files", "load_planted_events", "read_planted_openings", "log_planted_opening"):
+        monkeypatch.setattr(store, name, forbidden)
+    uri, artifacts, _ = mlf
+    run_suite("briefing_scripted", "briefing", stories=["P1-Q1"], uri=uri, experiment="e", artifacts=artifacts)
+    assert not (world / "planted" / "openings.log").exists()
+
+
+def test_the_planted_run_stays_out_of_insights_and_the_telemetry_export(world, mlf, tmp_path):
+    from eval.harness import telemetry_export
+
+    uri, artifacts, _ = mlf
+    mlflow.set_tracking_uri(uri)
+    _run(mlf)
+    default = telemetry_export.export(out=tmp_path / "t.json", uri=uri)
+    assert all("@planted" not in r["system"] for r in default["runs"])
+
+
+# -- isolation -------------------------------------------------------------------------------------------------------------
+
+def test_the_isolation_scan_still_passes_and_no_ground_truth_file_was_added():
+    files = isolation.repo_files()
+    assert isolation.store_readers(files) == [] and isolation.ground_truth_files(files) == []
+    assert isolation.agent_code_reading_eval(files) == []
+
+
+def test_nothing_in_the_repository_holds_a_planted_event_or_a_variant():
+    suspects = [p for p in isolation.repo_files() if p.replace("\\", "/").startswith(("planted/", "eval/planted"))
+                or p.endswith((".duckdb", "sealed.json")) or "/PL-BX" in p]
+    assert suspects == []
+    assert (REPO_ROOT / "eval" / "harness" / "planted.py").is_file()
