@@ -39,7 +39,7 @@
 
 ## Phase 6: User Story 5 - Held-out and back-test (P1)
 
-- [ ] T020 [US5] Held-out guard, score-before-change, target-loosening guard (`regression.py`) (FR-008, FR-016)
+- [x] T020 [US5] Held-out guard, score-before-change, target-loosening guard (FR-008, FR-016, FR-019). Built in `eval/harness/store.py` (loader, openings log) and `eval/harness/heldout.py` rather than `regression.py`; tests in `eval/tests/test_heldout.py` on planted cases in a temp folder (2026-12-08). The held-out cases themselves are not authored here
 - [ ] T021 [P] [US5] Test: planted regression blocks merge (SC-006)
 - [ ] T022 [US5] Ten-week back-test and four outputs (`backtest.py`) (FR-009, SC-005)
 - [ ] T023 [US5] Gold briefs: blind, timed, a subset double-written (Eval 6)
