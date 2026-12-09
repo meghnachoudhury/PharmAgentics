@@ -11,8 +11,8 @@ import mlflow
 from .cases import golden_fingerprint, load_cases
 from .cost import usage_metrics
 from .paths import EXPERIMENT, MLFLOW_DIR, tracking_uri
-from .scorers import (DETERMINISTIC, EVIDENCE, REPORT_ONLY, TARGETS, TRAJECTORY, WORD_BUDGET, count_words, finding_counts,
-                      judge_scorers, key_fact_counts, leader_words)
+from .scorers import (DETERMINISTIC, EVIDENCE, GATED_NO_REGRESSION, LEVEL_POOLED, LEVELS, REPORT_ONLY, TARGETS, TRAJECTORY, WORD_BUDGET, count_words,
+                      finding_counts, judge_scorers, key_fact_levels, leader_words)
 from .systems import BRIEFING_SYSTEMS, SYSTEMS, brand_option, briefing_question, definition_option
 from .versions import code_version, data_fingerprint
 
@@ -25,6 +25,12 @@ def configure(uri: str | None = None, experiment: str = EXPERIMENT, artifacts: P
         artifacts.mkdir(parents=True, exist_ok=True)
         mlflow.create_experiment(experiment, artifact_location=artifacts.as_uri())
     mlflow.set_experiment(experiment)
+
+
+def input_key(question, follow_up=None, section=None, comparison=None, brand=None) -> tuple:
+    """What identifies one asked input: the key a run files each answer under, and `rescore` matches stored requests by."""
+    key = question, follow_up, section, repr(sorted(comparison.items())) if comparison else None
+    return key + (brand,) if brand and brand != "BXA" else key  # a Cardiovela key is the key it always was
 
 
 def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None = None,
@@ -66,10 +72,6 @@ def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None
     # Traced here because skipping MLflow's first-row validation also skips its auto-tracing wrapper.
     errors: list[str] = []
     answered: dict[tuple, dict] = {}  # what the system returned per input, for the pooled key-fact share
-
-    def input_key(question, follow_up=None, section=None, comparison=None, brand=None) -> tuple:
-        key = question, follow_up, section, repr(sorted(comparison.items())) if comparison else None
-        return key + (brand,) if brand and brand != "BXA" else key  # a Cardiovela key is the key it always was
 
     @mlflow.trace(name=f"{system}.predict", span_type="AGENT")
     def predict_fn(question: str, follow_up: str | None = None, section: str | None = None,
@@ -126,41 +128,70 @@ def run_suite(system: str, lane: str = "all", reruns: int = 1, judge: str | None
                     mlflow.set_tags(sut.runtime())
                 if judges:
                     metrics.update(_judge_rerun(child.info.run_id, judges, len(rows)))
-                for kind, values in latency.items():  # median and 95th percentile per brief and per turn
-                    if values:
-                        ordered = sorted(values)
-                        metrics[f"latency_{kind}_p50/mean"] = statistics.median(ordered)
-                        metrics[f"latency_{kind}_p95/mean"] = ordered[min(len(ordered) - 1, round(0.95 * (len(ordered) - 1)))]
-                        mlflow.log_metric(f"latency_{kind}_p50/mean", metrics[f"latency_{kind}_p50/mean"])
-                        mlflow.log_metric(f"latency_{kind}_p95/mean", metrics[f"latency_{kind}_p95/mean"])
-                for key, value in usage_metrics(answered.values()).items():  # tokens and estimated dollars, report only
-                    metrics[key] = value
-                    mlflow.log_metric(key, value)
-                for key, value in pooled_by_brand(cases, answered, input_key).items():
-                    metrics[key] = value  # report-only (core-011 FR-019); `<scorer>/mean` stays per case
-                    mlflow.log_metric(key, value)
+                metrics.update(extra_metrics(cases, answered, input_key, latency))
                 metrics["run_errors/mean"] = float(len(errors))  # failure tag "run error" (Evaluation Pack section 8)
                 mlflow.log_metric("run_errors/mean", float(len(errors)))
                 if errors:
                     mlflow.log_text("\n".join(errors), "run_errors.txt")
                     print(f"  RUN ERRORS in rerun {i}: {len(errors)} of {len(cases)} cases crashed, e.g. {errors[0]}")
                 per_rerun.append(metrics)
-        keys = sorted({k for m in per_rerun for k in m})
-        for key in keys:
-            values = [m[key] for m in per_rerun if key in m]
-            mlflow.log_metric(key, statistics.fmean(values))
-            if len(values) > 1:
-                mlflow.log_metric(key.replace("/mean", "") + "/rerun_std", statistics.pstdev(values))
-        spent = [m["cost_usd_rerun"] for m in per_rerun if "cost_usd_rerun" in m]
-        if spent:
-            mlflow.log_metric("cost_usd_run", sum(spent))  # every rerun together: what the run cost (estimated)
-    print(f"\nRun {parent.info.run_id} ({label}, {lane}, {len(cases)} cases, {reruns} rerun(s))")
+        spent = aggregate_parent(per_rerun)
+    print_summary(parent.info.run_id, label, lane, len(cases), per_rerun, spent, reruns=reruns)
+    return parent.info.run_id
+
+
+def extra_metrics(cases, answered: dict, input_key, latency: dict) -> dict[str, float]:
+    """The run-level metrics a rerun adds to MLflow's per-case means, logged on the current run: latency percentiles
+    (brief-006 FR-011), tokens and estimated dollars (report only), and the pooled key-fact and finding shares."""
+    metrics: dict[str, float] = {}
+    for kind, values in latency.items():  # median and 95th percentile per brief and per turn
+        if values:
+            ordered = sorted(values)
+            metrics[f"latency_{kind}_p50/mean"] = statistics.median(ordered)
+            metrics[f"latency_{kind}_p95/mean"] = ordered[min(len(ordered) - 1, round(0.95 * (len(ordered) - 1)))]
+    metrics.update(usage_metrics(answered.values()))  # tokens and estimated dollars, report only
+    metrics.update(pooled_by_brand(cases, answered, input_key))  # report-only (core-011 FR-019); `<scorer>/mean` stays per case
+    for key, value in metrics.items():
+        mlflow.log_metric(key, value)
+    return metrics
+
+
+def aggregate_parent(per_rerun: list[dict]) -> list[float]:
+    """Log each metric's mean over the reruns (and its spread) on the parent run; returns each rerun's estimated cost."""
+    for key in sorted({k for m in per_rerun for k in m}):
+        values = [m[key] for m in per_rerun if key in m]
+        mlflow.log_metric(key, statistics.fmean(values))
+        if len(values) > 1:
+            mlflow.log_metric(key.replace("/mean", "") + "/rerun_std", statistics.pstdev(values))
+    spent = [m["cost_usd_rerun"] for m in per_rerun if "cost_usd_rerun" in m]
+    if spent:
+        mlflow.log_metric("cost_usd_run", sum(spent))  # every rerun together: what the run cost (estimated)
+    return spent
+
+
+# What the printed summary leads with: recall at the three key-fact levels, then the golden-number checks. `numbers_match_golden`
+# stays report-only: a system with evidence may state correct numbers the golden answer omits (README, Known limits).
+SUMMARY_HEAD = (("key_fact_recall_pooled", "key facts, anchored (C, headline)"), ("key_fact_recall_visible_pooled", "key facts, visible (B)"),
+                ("key_fact_recall_anywhere_pooled", "key facts, anywhere (A)"), ("finding_recall_pooled", "findings"),
+                ("golden_number_recall/mean", "golden numbers stated"), ("numbers_match_golden/mean", "numbers_match_golden (report only)"))
+
+
+def print_summary(run_id: str, label: str, lane: str, n_cases: int, per_rerun: list[dict], spent: list[float],
+                  reruns: int | None = None, extra: list[str] | tuple = ()) -> None:
+    mean = lambda key: statistics.fmean([m[key] for m in per_rerun if key in m]) if any(key in m for m in per_rerun) else None  # noqa: E731
+    reruns = reruns if reruns is not None else len(per_rerun)
+    print(f"\nRun {run_id} ({label}, {lane}, {n_cases} cases, {reruns} rerun(s))")
+    for note in extra:
+        print(f"  {note}")
     if spent:
         print(f"  Model cost, estimated: ${sum(spent):.4f} for the run, ${sum(spent) / len(spent):.4f} a rerun")
-    for key in keys:
-        values = [m[key] for m in per_rerun if key in m]
-        print(f"  {key:<40} {statistics.fmean(values):.3f}")
-    return parent.info.run_id
+    print("  Recall and numbers")
+    for key, text in SUMMARY_HEAD:
+        if (value := mean(key)) is not None:
+            print(f"    {text:<40} {value:.3f}")
+    print("  All metrics")
+    for key in sorted({k for m in per_rerun for k in m}):
+        print(f"    {key:<40} {mean(key):.3f}")
 
 
 def _answer_of(case, answered: dict, input_key) -> dict | None:
@@ -169,20 +200,30 @@ def _answer_of(case, answered: dict, input_key) -> dict | None:
     return answered.get(input_key(inputs["question"], inputs["follow_up"], inputs["section"], inputs.get("comparison"), *brand))
 
 
-def _pooled_key_facts(cases, answered: dict, input_key) -> float | None:
-    """Stated must facts over all must facts across all cases; None when no case has a must fact. A case that crashed
-    or never answered still counts its must facts in the total, with none stated, so a crash lowers the share.
-    A case with no must facts is "not scored" in `key_fact_recall`, which MLflow leaves out of the mean (None
-    values are dropped by compute_aggregated_metrics), so `key_fact_recall/mean` is already over scored cases."""
-    stated = total = 0
+def _pooled_key_fact_levels(cases, answered: dict, input_key) -> tuple[dict[str, float], int]:
+    """Stated must facts over all must facts across all cases, at each level (core-011 FR-022), and how many cases fell
+    back to level A for want of `sections`; {} when no case has a must fact. A case that crashed or never answered still
+    counts its must facts in the total, with none stated, so a crash lowers the share. A case with no must facts is "not
+    scored" in `key_fact_recall`, which MLflow leaves out of the mean (None values are dropped by
+    compute_aggregated_metrics), so `key_fact_recall/mean` is already over scored cases."""
+    stated = {level: 0 for level in LEVELS}
+    total = fallback = 0
     for case in cases:
         out = _answer_of(case, answered, input_key)
         if out is None:
             total += len(case.expectations().get("key_facts") or [])
             continue
-        s, _, t = key_fact_counts(out, case.expectations())
-        stated, total = stated + s, total + t
-    return round(stated / total, 4) if total else None
+        result = key_fact_levels(out, case.expectations())
+        total += result.total
+        fallback += bool(result.total and result.fallback)
+        for level in LEVELS:
+            stated[level] += result.stated(level)
+    return ({level: round(stated[level] / total, 4) for level in LEVELS} if total else {}), fallback
+
+
+def _pooled_key_facts(cases, answered: dict, input_key) -> float | None:
+    """The headline pooled share: level C, anchored."""
+    return _pooled_key_fact_levels(cases, answered, input_key)[0].get("anchored")
 
 
 def _pooled_findings(cases, answered: dict, input_key) -> float | None:
@@ -202,9 +243,12 @@ def pooled_metrics(cases, answered: dict, input_key) -> dict[str, float]:
     whether each meets its target (1.0 or 0.0), and the count of cases whose brief is over the word budget."""
     briefing = [c for c in cases if c.lane == "briefing"]
     out: dict[str, float] = {}
-    if (pooled := _pooled_key_facts(briefing, answered, input_key)) is not None:
-        out["key_fact_recall_pooled"] = pooled
-        out["key_fact_target_met"] = float(pooled >= TARGETS["key_fact_recall"])
+    levels, fallback = _pooled_key_fact_levels(briefing, answered, input_key)
+    if levels:
+        for level in LEVELS:  # the headline `key_fact_recall_pooled` is level C, anchored
+            out[LEVEL_POOLED[level]] = levels[level]
+        out["key_fact_target_met"] = float(levels["anchored"] >= TARGETS["key_fact_recall"])
+        out["key_fact_fallback_cases"] = float(fallback)  # cases scored on the answer text for want of sections
     if (pooled := _pooled_findings(briefing, answered, input_key)) is not None:
         out["finding_recall_pooled"] = pooled
         out["finding_target_met"] = float(pooled >= TARGETS["finding_recall"])
@@ -258,8 +302,27 @@ def _judge_rerun(run_id: str, judges: list, expected: int) -> dict:
     return {k: float(v) for k, v in result.metrics.items() if isinstance(v, (int, float))}
 
 
+def _gate_pairs(cand: dict, base: dict) -> list[tuple[str, str, float | None, float | None]]:
+    """(label, note, baseline, candidate) for each run-level no-regression check (core-011 FR-006, FR-021, FR-023). A run
+    from before the key-fact levels has only the old pooled number, which is level A; when exactly one of the two runs has
+    levels, both are read at level A so the gate never compares across levels. Rescore the older run to gate level C."""
+    pairs = []
+    for name in GATED_NO_REGRESSION:
+        c_key = b_key = name
+        note = ""
+        if name == "key_fact_recall_pooled":
+            c_has, b_has = LEVEL_POOLED["anywhere"] in cand, LEVEL_POOLED["anywhere"] in base
+            if c_has != b_has:
+                c_key = LEVEL_POOLED["anywhere"] if c_has else name
+                b_key = LEVEL_POOLED["anywhere"] if b_has else name
+                note = " (level A: one run predates the levels; rescore it to gate level C)"
+        pairs.append((name, note, base.get(b_key), cand.get(c_key)))
+    return pairs
+
+
 def gate(candidate: str, baseline: str, uri: str | None = None) -> int:
-    """Exit 1 when any gated code check scores lower than on the baseline run (Briefing B-VII)."""
+    """Exit 1 when any gated check scores lower than on the baseline run (Briefing B-VII): the code and safety checks by
+    their mean, and key-fact and finding recall by their pooled run value (no regression against the baseline)."""
     from .scorers import GATED
 
     configure(uri)
@@ -276,4 +339,11 @@ def gate(candidate: str, baseline: str, uri: str | None = None) -> int:
         drop = cand[key] < base[key] - 1e-9
         failed |= drop
         print(f"  {key:<32} baseline {base[key]:.3f}  candidate {cand[key]:.3f}  {'REGRESSION' if drop else 'ok'}")
+    for name, note, was, now in _gate_pairs(cand, base):
+        if was is None or now is None:
+            print(f"  {name:<32} missing on one run")
+            continue
+        drop = now < was - 1e-9
+        failed |= drop
+        print(f"  {name:<32} baseline {was:.3f}  candidate {now:.3f}  {'REGRESSION' if drop else 'ok'}{note}")
     return 1 if failed else 0
