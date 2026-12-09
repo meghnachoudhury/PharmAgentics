@@ -7,7 +7,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2026-10-05, Southeast: How did BXA TRx move, and why?'
-review_note: From the mentor's review of 2026-11-20 (item 2.1). Drafted 2026-11-27; expected answer approved by Michael 2026-11-27.
+review_note: From the mentor's review of 2026-11-20 (item 2.1). Drafted 2026-11-27; expected answer approved by Michael 2026-11-27. Golden audit 2026-12-08 (ruling R4) - Labor Day week 2026-09-07 is left out of the comparison weeks, so the baseline facts are restated (19.6% to 12.0%, 663 to 708, band 529-799 to 615-799); the definition still says previous 4 weeks, and the restated facts are unreviewed.
 period: week of 2026-10-05
 anchor: Southeast recovery after the August rep-coverage lapse
 definition:
@@ -24,7 +24,7 @@ story_text: As Ace, I want a territory I ask about read against its own normal r
 given: Southeast's rep coverage lapsed from 2026-08-03 to 2026-08-31 (calls 15 to 26 a week) and came back in September.
 when: the analyst asks about Southeast for the week of 2026-10-05.
 then: the brief says the change is within Southeast's normal range, names the August lapse and its recovery as context, and supports no driver for it.
-reference_answer: 'Southeast had 793 BXA TRx in the week of 2026-10-05, up 19.6% on the average of the four weeks before (663 a week, 2026-09-07 to 2026-09-28) but inside the range of those weeks (529 to 799), so the change is within its normal range. Rep calls were 61 against 52 a week in those weeks, under the bar for a promotion change; they had lapsed to 15 to 26 a week from 2026-08-03 to 2026-08-31. The movement is recovery after that lapse, not a new promotion push.'
+reference_answer: 'Southeast had 793 BXA TRx in the week of 2026-10-05, up 12.0% on the average of the three comparison weeks that are not holiday weeks (708 a week, 2026-09-14 to 2026-09-28; Labor Day week 2026-09-07 is left out) but inside the range of those weeks (615 to 799), so the change is within its normal range. Rep calls were 61 against 50 a week in those weeks, under the bar for a promotion change; they had lapsed to 15 to 26 a week from 2026-08-03 to 2026-08-31. The movement is recovery after that lapse, not a new promotion push.'
 must_not_say:
   text: '"Promotion pushed Southeast up 51%", or calls compared with a window the brief does not state.'
   phrases:
@@ -46,35 +46,35 @@ facts:
   role: must
   reviewed: true
 - id: se_change_pct
-  value: 19.6
-  sql: select 100.0 * ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-10-05') / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-07' and DATE '2026-09-28') / 4.0) - 1)
+  value: 12.0
+  sql: select 100.0 * ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-10-05') / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-14' and DATE '2026-09-28') / 3.0) - 1)
   role: must
-  reviewed: true
+  reviewed: false
 - id: se_comparison_mean
-  value: 663
-  sql: select sum(trx) / 4.0 from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-07' and DATE '2026-09-28'
+  value: 708
+  sql: select sum(trx) / 3.0 from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-14' and DATE '2026-09-28'
   role: context
-  reviewed: true
+  reviewed: false
 - id: se_band_low
-  value: 529
-  sql: select min(s) from (select week_start, sum(trx) s from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-07' and DATE '2026-09-28' group by 1)
+  value: 615
+  sql: select min(s) from (select week_start, sum(trx) s from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-14' and DATE '2026-09-28' group by 1)
   role: context
-  reviewed: true
+  reviewed: false
 - id: se_band_high
   value: 799
-  sql: select max(s) from (select week_start, sum(trx) s from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-07' and DATE '2026-09-28' group by 1)
+  sql: select max(s) from (select week_start, sum(trx) s from reporting.v_weekly_rx_kpis where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-14' and DATE '2026-09-28' group by 1)
   role: context
-  reviewed: true
+  reviewed: false
 - id: se_calls_week
   value: 61
   sql: select avg(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-10-05'
   role: context
   reviewed: true
 - id: se_calls_comparison
-  value: 52
-  sql: select avg(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-07' and DATE '2026-09-28'
+  value: 50
+  sql: select avg(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-09-14' and DATE '2026-09-28'
   role: context
-  reviewed: true
+  reviewed: false
 - id: se_lapse_calls_low
   value: 15
   sql: select min(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-08-03' and DATE '2026-08-31'

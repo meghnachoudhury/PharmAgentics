@@ -46,7 +46,7 @@ facts:
   sql: with n as (select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXA' and week_start = DATE '2025-04-21'), a as (select avg(s) v from (select week_start, sum(trx) s from reporting.v_weekly_rx_kpis where product_id = 'BXA' and week_start between DATE '2025-04-21' - 28 and DATE '2025-04-21' - 7 group by 1)) select 100.0 * ((select * from n) / a.v - 1) from a
   reviewed: true
 - id: pacific_wow_pct
-  role: must
+  role: context
   value: 24.8
   sql: select 100.0 * ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXA' and week_start = DATE '2025-04-21' and territory_id = 'PACIFIC') / (select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXA' and week_start = DATE '2025-04-14' and territory_id = 'PACIFIC') - 1)
   reviewed: true

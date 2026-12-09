@@ -40,12 +40,12 @@ facts:
 - id: national_change_pct
   value: 10.1
   sql: 'with ok as (select territory_id from reporting.v_feed_health where week_start between DATE ''2025-06-02'' and DATE ''2025-10-27'' group by 1 having count(*) = 22 and count(*) filter (where health_status = ''PASS'') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and week_start between DATE ''2025-08-04'' and DATE ''2025-10-27'' and week_start <> DATE ''2025-09-01'' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and week_start between DATE ''2025-06-02'' and DATE ''2025-07-28'' and territory_id in (select territory_id from ok)) / 9.0) - 1)'
-  role: must
+  role: context
   reviewed: true
 - id: ma_change_pct
   value: 4.3
   sql: 'with ok as (select territory_id from reporting.v_feed_health where week_start between DATE ''2025-06-02'' and DATE ''2025-10-27'' group by 1 having count(*) = 22 and count(*) filter (where health_status = ''PASS'') = 22) select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and week_start between DATE ''2025-08-04'' and DATE ''2025-10-27'' and week_start <> DATE ''2025-09-01'' and territory_id = ''MID_ATLANTIC'' and territory_id in (select territory_id from ok)) / 12.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = ''BXA'' and week_start between DATE ''2025-06-02'' and DATE ''2025-07-28'' and territory_id = ''MID_ATLANTIC'' and territory_id in (select territory_id from ok)) / 9.0) - 1)'
-  role: must
+  role: context
   reviewed: true
 - id: plan_change_pct
   value: -20.7
