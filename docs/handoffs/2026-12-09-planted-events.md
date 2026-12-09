@@ -59,7 +59,7 @@ After the rebase onto `main` (pull request #46 merged), `eval/tests/test_planted
 
 - **Haiku agent, one pass (run `d3613966`, 60 events, 0 run errors, 82 minutes): the same count as the scripted engine on every line.** Recall over medium and large 18 of 24 (promotion 6/6, supply 6/6, access 6/6, competitor 0/6), 18 of 19 credits right (the same one wrong credit on a large competitor event), 0 of 20 false attributions on nulls and traps, 8 of 8 feed faults flagged, lag recovered 4 of 6, the 2 small access events credited. 15 stories hit the team's reset limit. Read it as: on single clean causes the model neither adds a finding the code misses nor loses one; the driver verdicts come from the shared checks. It is not evidence that the agent reasons about causes on its own. An earlier pass (`93adab64`) stopped at 7 events when the Anthropic credit ran out; ignore it.
 - No low-code run. No gate against a baseline (there is none by design).
-- The Evaluation page and the telemetry export do not show planted runs (they are skipped on purpose).
+- **On the Evaluation page (added 2026-12-09, Michael's request).** `export-telemetry --add-planted` writes a `planted` block (counts by kind, no event detail) into `src/pharmagentics/api/telemetry.json`; the page shows "Planted events" for both engines with the control and the limits. Planted runs are still never a golden-set score. After a new planted run: `uv run python -m eval export-telemetry --add-planted --store <the store with the planted runs>`, commit, then copy the file to the bucket (see the release note in `2026-12-09-eval-hillclimb.md`).
 - The held-out set was not read or listed.
 
 ## Run it

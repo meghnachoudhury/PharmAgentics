@@ -81,6 +81,8 @@ def for_lanes(snap: dict, lanes: set[str], case_lanes: set[str] | None = None) -
     out |= {"latest": [r for r in snap.get("latest", []) if keep(r)], "runs": [r for r in snap.get("runs", []) if keep(r)]}
     if "holdout" in snap:  # held-out runs, run-level scores only; filtered by lane like the rest
         out["holdout"] = [r for r in snap["holdout"] if keep(r)]
+    if "planted" in snap:  # planted-events runs (core-012): counts by kind only
+        out["planted"] = [r for r in snap["planted"] if keep(r)]
     cases = snap.get("cases")
     if case_lanes and isinstance(cases, dict):
         out["cases"] = {**cases, "systems": [s for s in cases.get("systems", []) if s.get("lane") in case_lanes]}

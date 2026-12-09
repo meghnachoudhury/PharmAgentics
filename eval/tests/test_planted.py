@@ -300,7 +300,37 @@ def test_the_planted_run_stays_out_of_insights_and_the_telemetry_export(world, m
     mlflow.set_tracking_uri(uri)
     _run(mlf)
     default = telemetry_export.export(out=tmp_path / "t.json", uri=uri)
-    assert all("@planted" not in r["system"] for r in default["runs"])
+    assert all("@planted" not in r["system"] for r in default["runs"]) and "planted" not in default
+
+
+def test_the_planted_block_holds_counts_by_kind_and_no_event(world, mlf, tmp_path):
+    from eval.harness import telemetry_export
+
+    uri, _, _ = mlf
+    mlflow.set_tracking_uri(uri)
+    _run(mlf)
+    out = tmp_path / "t.json"
+    telemetry_export.export(out=out, uri=uri)
+    block = telemetry_export.add_planted(out, stores=[telemetry_export._store_for(uri)], experiment="e")
+    assert block and all(r["lane"] == "briefing" and r["events"] == sum(k["events"] for k in r["kinds"]) for r in block)
+    assert "PL-BXA" not in out.read_text(encoding="utf-8")  # counts only: no event id leaves the store
+    again = telemetry_export.export(out=out, uri=uri)  # a fresh export of the scores keeps the block
+    assert again["planted"] == block
+
+
+def test_planted_kinds_count_expected_small_and_wrong():
+    from eval.harness.telemetry_export import _planted_kinds
+
+    text = ("id,brand,kind,level,outcome,located,right,credited,wrong,data_flag,effect_stated,error\n"
+            "a,BXA,promotion,small,none,True,False,,,None,True,\n"
+            "b,BXA,promotion,large,right,True,True,promotion,,None,True,\n"
+            "c,BXA,competitor,large,wrong,True,False,promotion,promotion,None,True,\n"
+            "d,BXA,data,small,flagged,None,None,,,True,None,\n"
+            "e,BXA,null,None,clean,None,None,,,None,True,\n")
+    by = {k["kind"]: k for k in _planted_kinds(text)}
+    assert (by["promotion"]["expected"], by["promotion"]["right"], by["promotion"]["small"]) == (1, 1, 1)
+    assert (by["competitor"]["right"], by["competitor"]["wrong"]) == (0, 1)
+    assert (by["data"]["expected"], by["data"]["right"]) == (1, 1) and by["null"]["expected"] == 0
 
 
 # -- isolation -------------------------------------------------------------------------------------------------------------

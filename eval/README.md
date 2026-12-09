@@ -148,6 +148,8 @@ The golden cases and the engines follow the same written rules, so "findings fou
 - **Run one.** Scripted: `uv run python -m eval planted --system briefing_scripted`, then `... --control`. Haiku agent: `uv run python -m eval planted --system briefing_agent --model anthropic:claude-haiku-5-5` (sequential; a Haiku brief took about 70 to 95 s in the 2026-11-23 runs, so allow 70 to 100 minutes for the 60 events).
 - **Not a tuning target.** Do not change an engine, a case or a scorer to improve a planted score; the plants follow a simple response model and the control run, the nulls and the traps are what keep the score honest.
 
+**On the Evaluation page.** `uv run python -m eval export-telemetry --add-planted [--store <mlflow.db>]` sets the `planted` block of the existing snapshot (the newest full run of each system and the control, as counts by planted kind; no event id or effect). Every other score in the snapshot is left as it is, and a later `export-telemetry` keeps the block.
+
 ## Known limits
 
 - `numbers_match_golden` is a proxy for EV-1.1 that only suits systems without evidence. Systems with evidence are scored on `claims_reconcile` instead. An answer with no numbers passes it trivially; `golden_number_recall` catches that.

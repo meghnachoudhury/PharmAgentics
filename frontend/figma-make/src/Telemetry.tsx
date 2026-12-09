@@ -5,7 +5,7 @@ import { Notice } from "./agent/primitives"
 import { ForecastDriverRecovery } from "./ForecastDrivers"
 import { RollIn, modelName, when } from "./agent/primitives"
 import { useDrawOnView } from "./motion"
-import { getTelemetry, getUsage, type CaseTable, type LaneUsage, type Spread, type Telemetry as T, type TelemetryRun, type Usage } from "./agent/telemetryApi"
+import { getTelemetry, getUsage, type CaseTable, type LaneUsage, type PlantedKind, type PlantedRun, type Spread, type Telemetry as T, type TelemetryRun, type Usage } from "./agent/telemetryApi"
 
 const PANEL = "rounded-xl border border-rule bg-sheet"
 const NAMES: Record<string, string> = {
@@ -262,6 +262,7 @@ function RunsDetails({ title, runs }: { title: string, runs: TelemetryRun[] }) {
 const DEFINITIONS: [string, string][] = [
   ["Key fact", "A number the brief has to show to answer the question: for the scope asked, the level in the period, the change against the stated comparison, and, for each story, the number its named driver rests on. It counts as found only when the reader sees it without unfolding anything, with the right direction, next to the right territory."],
   ["Finding", "A conclusion on a story card: which territory, plan or channel moved, in which direction, and the verdict on each driver (supported or ruled out). One point for the right place and direction, one more for each expected driver verdict. Inside the normal range, no driver is credited."],
+  ["Planted event", "A copy of the data with one known cause planted in it (a promotion cut, a supply gap, an access change, a competitor gain, a feed fault), or nothing at all. The brief is asked what changed and compared with what was planted. This is the independent test of the driver verdicts: the answer is known before the engine runs."],
   ["Development and holdout", "Development questions are the ones the system was built against. Holdout questions were written by an independent author who never saw the system, and are run once."],
 ]
 
@@ -292,8 +293,8 @@ const lineName = (l: Line) => BRANDS[l.brand] ?? l.brand
 const engineName = (l: Line) => l.engine === "scripted" ? "Scripted" : `Agent on ${modelName((l.dev ?? l.hold)?.model) || "a model"}`
 // A share as a whole percent; one decimal when the rounding would hide which side of the target it is on
 const share = (v: number, target?: number) => target != null && Math.round(v * 100) === Math.round(target * 100) && v !== target ? `${(v * 100).toFixed(1)}%` : pct(v)
-const HOLDOUT_FINDINGS = "Right territory and direction on every holdout finding; driver verdicts not yet independently tested."
-const holdoutFindingsNote = (v: number) => v >= 1 ? HOLDOUT_FINDINGS : "Driver verdicts not yet independently tested."
+const HOLDOUT_FINDINGS = "Right territory and direction on every holdout finding; the driver verdicts are tested by the planted events below."
+const holdoutFindingsNote = (v: number) => v >= 1 ? HOLDOUT_FINDINGS : "The driver verdicts are tested by the planted events below."
 
 function Verdict({ v, target }: { v: number, target?: number }) {
   if (target == null) return null
@@ -351,13 +352,66 @@ function Summary({ t }: { t: T }) {
     {!!held.length && <section aria-label="Limits" className={`${PANEL} p-5`}>
       <h4 className="text-sm font-semibold">Limits</h4>
       <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-muted">
-        {findingsAll.length > 0 && <li>{findingsAll.every(v => v >= 1) ? HOLDOUT_FINDINGS : "Holdout findings: driver verdicts not yet independently tested."}</li>}
+        {findingsAll.length > 0 && <li>{findingsAll.every(v => v >= 1) ? HOLDOUT_FINDINGS : "Holdout findings: the driver verdicts are tested by the planted events below."}</li>}
         <li>The holdout has {total} questions ({perBrand}) on the same synthetic data as the development questions.</li>
         <li>Holdout labels are an independent author's drafts.</li>
         <li>Development findings follow the same written rules as the engine, so read them as consistency with the stated assumptions, not as accuracy.</li>
       </ul>
     </section>}
     <Levels lines={lines}/>
+  </>
+}
+
+// Planted events (core-012): what each engine named, by what was planted. Counts, never rates alone: 60 events is small.
+const PLANTED_KINDS: Record<string, string> = { promotion: "Promotion cut", supply: "Supply gap", access: "Access change", competitor: "Competitor gain", data: "Feed fault", null: "Nothing planted", trap: "Trap (a change with no effect)" }
+const plantedEngine = (r: PlantedRun) => r.system.startsWith("briefing_scripted") ? "Scripted" : `Agent on ${modelName(r.model ?? undefined) || "a model"}`
+function plantedCell(k: PlantedKind | undefined) {
+  if (!k) return "–"
+  if (!k.expected) return <>{k.wrong} of {k.events} <span className="block text-xs text-muted">credited a cause</span></>
+  return <>{k.right} of {k.expected} <span className="block text-xs text-muted">{[k.kind === "data" ? "flagged as a feed problem" : "named", k.wrong > 0 && `${k.wrong} credited a wrong cause`].filter(Boolean).join(" · ")}</span></>
+}
+function Planted({ runs }: { runs: PlantedRun[] }) {
+  const real = runs.filter(r => !r.control), control = runs.find(r => r.control)
+  if (!real.length) return null
+  const kinds = real[0].kinds
+  const small = real.map(r => ({ r, n: r.kinds.reduce((a, k) => a + k.small, 0), credited: r.kinds.reduce((a, k) => a + k.small_credited, 0) }))
+  const wrong = real.map(r => r.kinds.reduce((a, k) => a + k.wrong, 0))
+  return <>
+    <Heading title="Planted events" note="One known cause planted per copy of the data. Unlike the golden findings, the answer here does not follow the engine's own rules, so this is the figure to read for whether the named cause is the real one."/>
+    <section className={PANEL}>
+      <div role="region" tabIndex={0} aria-label="Planted events" className="relative overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs text-muted">
+            <tr><th scope="col" className="px-5 py-2 font-medium">What was planted</th><th scope="col" className="px-3 py-2 text-right font-medium">Events</th>
+              {real.map(r => <th key={r.run_id} scope="col" className="border-l border-rule px-3 py-2 font-medium">{plantedEngine(r)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {kinds.map(k => <tr key={k.kind} className="border-t border-rule">
+              <th scope="row" className="px-5 py-3 text-left align-top font-normal">{PLANTED_KINDS[k.kind] ?? label(k.kind)}</th>
+              <td className="px-3 py-3 text-right align-top tabular-nums">{k.expected || k.events}</td>
+              {real.map(r => <td key={r.run_id} className="border-l border-rule px-3 py-3 align-top tabular-nums">{plantedCell(r.kinds.find(x => x.kind === k.kind))}</td>)}
+            </tr>)}
+            <tr className="border-t border-rule font-semibold">
+              <th scope="row" className="px-5 py-3 text-left align-top">Planted cause named, all four kinds</th>
+              <td className="px-3 py-3 text-right align-top tabular-nums">{real[0].expected}</td>
+              {real.map(r => <td key={r.run_id} className="border-l border-rule px-3 py-3 align-top tabular-nums">{r.right} of {r.expected} <span className="font-normal text-muted">({pct(r.right / r.expected)})</span></td>)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="border-t border-rule px-5 py-3 text-xs text-muted">Runs {real.map(r => `${plantedEngine(r)} ${r.run_id}`).join(", ")}{control ? `, control ${control.run_id}` : ""}. {real[0].events} events, half on each brand.</p>
+    </section>
+    <section aria-label="How to read the planted events" className={`${PANEL} p-5`}>
+      <h4 className="text-sm font-semibold">How to read it</h4>
+      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-muted">
+        <li>The rows for a planted cause count the medium and large events. {small[0].n} more events were small, inside the territory's normal range, where the stated assumption is to credit no cause: {small.map(s => `${plantedEngine(s.r)} credited ${s.credited} of ${s.n}`).join(", ")}.</li>
+        <li>No competitor gain was named. The competitor check reads the rival's share in the 13 weeks before the period, so a gain that starts with the change is not seen.</li>
+        <li>Wrong causes credited: {real.map((r, i) => `${plantedEngine(r)} ${wrong[i]}`).join(", ")}, out of {real[0].events} events each.</li>
+        {control && <li>Control: the same questions on the untouched data credited a cause on {control.credited} of {control.events} events.</li>}
+        <li>Each planted effect follows a simple delayed response, the pattern the checks look for. The result shows the checks work on a single clean cause; it does not show they work when causes overlap.</li>
+        {real.length > 1 && real.every(r => r.right === real[0].right) && <li>Both engines give the same counts: the driver verdicts come from the shared checks, and the model did not add or lose one.</li>}
+      </ul>
+    </section>
   </>
 }
 
@@ -422,7 +476,7 @@ export function TelemetryWorkspace({ label, tester }: { label?: ReactNode, teste
         goldenBrief != null && `golden set: ${goldenBrief.toFixed(1)} s a brief`],
       ["Usability (SUS scale)", usability ? String(usability.mean) : "–", usability ? `of 100, ${usability.n} response${usability.n === 1 ? "" : "s"}` : "no responses yet"],
     ]}/>}
-    {t && <><Definitions/><Summary t={t}/></>}
+    {t && <><Definitions/><Summary t={t}/>{!!t.planted?.length && <Planted runs={t.planted}/>}</>}
     {u && <InUse u={u}/>}
     {t && <>
       <Heading title="Golden-set scores" note={<>{t.exported ? `Exported ${when(t.exported)}. ` : ""}{t.note}{lead ? ` Latest: ${name(lead)}, ${when(lead.started)}.` : ""}{t.targets ? ` Targets: key facts found ${pct(t.targets.key_fact_recall ?? 0)}, findings found ${pct(t.targets.finding_recall ?? 0)}, over all golden questions together.` : ""} Select a row for every score.</>}/>
