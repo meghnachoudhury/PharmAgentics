@@ -35,18 +35,24 @@ def parse_token(token: str) -> Number | None:
     return _parse(*m.groups(), token) if m else None
 
 
-def extract(text: str) -> list[Number]:
-    """Numbers worth checking: years and small counts (0 to 10) are left out."""
+def extract_spans(text: str) -> list[tuple[Number, int, int]]:
+    """`extract` with each number's place in `text` (start, end of the matched characters, sign and percent sign
+    included). Text that is not a measurement is blanked to spaces of the same length, so places stay true."""
     for pattern in _NOT_NUMBERS:
-        text = pattern.sub(" ", text)
+        text = pattern.sub(lambda m: " " * len(m.group(0)), text)
     found = []
     for m in _NUMBER.finditer(text):
         n = _parse(*m.groups(), m.group(0))
         is_year = n.decimals == 0 and not n.percent and "," not in m.group(2) and 1990 <= n.value <= 2099
         small = n.decimals == 0 and not n.percent and abs(n.value) <= 10
         if not (is_year or small):
-            found.append(n)
+            found.append((n, m.start(), m.end()))
     return found
+
+
+def extract(text: str) -> list[Number]:
+    """Numbers worth checking: years and small counts (0 to 10) are left out."""
+    return [n for n, _, _ in extract_spans(text)]
 
 
 def _rounded(x: float, decimals: int) -> Decimal:
