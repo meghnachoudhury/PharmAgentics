@@ -62,6 +62,7 @@ def main(argv=None) -> int:
     pl.add_argument("--kinds", help="comma-separated kinds: promotion,supply,access,competitor,data,null,trap (default all)")
     pl.add_argument("--limit", type=int, help="the first N events by id (a partial run is its own row, never the full one)")
     pl.add_argument("--model", help="model for the agent system, e.g. anthropic:claude-haiku-5-5")
+    pl.add_argument("--control", action="store_true", help="ask the same questions on the untouched release (nothing planted): the base rate of coincidental credits")
 
     sub.add_parser("heldout-status", help="print the held-out openings log and, per opening, whether code changed since (core-006 FR-008)")
 
@@ -115,7 +116,7 @@ def main(argv=None) -> int:
     if args.cmd == "planted":
         from .harness import planted
         kinds = [k.strip() for k in args.kinds.split(",")] if args.kinds else None
-        planted.run(args.system, brand=args.brand, kinds=kinds, limit=args.limit, model=args.model)
+        planted.run(args.system, brand=args.brand, kinds=kinds, limit=args.limit, model=args.model, control=args.control)
         return 0
 
     if args.cmd == "heldout-status":

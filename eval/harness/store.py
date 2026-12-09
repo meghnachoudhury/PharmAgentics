@@ -132,16 +132,20 @@ def planted_files(brand: str | None = None, kinds: list[str] | None = None) -> l
     return out
 
 
-def load_planted_events(brand: str | None = None, kinds: list[str] | None = None, limit: int | None = None) -> list[dict]:
+def load_planted_events(brand: str | None = None, kinds: list[str] | None = None, limit: int | None = None,
+                        control: bool = False) -> list[dict]:
     """The planted events (each record plus `database_path`, the absolute path of its variant database, which must sit inside the
-    store). `limit` keeps the first N by id."""
+    store). `limit` keeps the first N by id. `control` points every event at the untouched release instead (the same questions with
+    nothing planted: what the engine credits by coincidence) and drops the realised effect, which the untouched data does not share."""
     root = planted_dir().resolve()
     events = []
     for path in planted_files(brand, kinds)[: limit if limit else None]:
         event = json.loads(path.read_text(encoding="utf8"))
-        database = (root / event["database"]).resolve()
+        database = (root / ("variants/_untouched/pharmagentics.duckdb" if control else event["database"])).resolve()
         if root not in database.parents or not database.is_file():
             raise ValueError(f"{path.name}: its database is missing or outside the store")
+        if control:
+            event = {**event, "realised": {**event["realised"], "trx_change_pct": None}}
         events.append({**event, "database_path": str(database)})
     return events
 

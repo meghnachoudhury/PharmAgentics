@@ -111,7 +111,7 @@ def score_event(event: dict, out: dict) -> dict:
     mine = whole + [c for c in cards if plan_cut and _cut(c.get("cut")) == plan_cut]  # the territory's story and the planted plan's card
     credited = sorted({d for c in cards for d in _supported(c)})
     result = {"id": event["id"], "brand": event["brand"], "kind": kind, "level": level, "credited": credited, "located": None,
-              "right": None, "wrong": [], "outcome": None, "data_flag": None, "effect_stated": None}
+              "right": None, "wrong": [], "outcome": None, "data_flag": None, "effect_stated": None, "lag_recovered": None}
     want = key.get("driver")
     if kind in DRIVER_KINDS:
         direction = key["direction"]
@@ -119,6 +119,8 @@ def score_event(event: dict, out: dict) -> dict:
         result["right"] = any(want in _supported(c) for c in mine)
         result["wrong"] = [d for d in credited if d != want]
         result["outcome"] = "right" if result["right"] else "wrong" if credited else "none"
+        if kind == "promotion" and result["right"]:  # the card's promotion check names the lag it rests on (0, 1 or 2 weeks)
+            result["lag_recovered"] = any((c.get("promotion") or {}).get("lag") == event["params"]["lag"] for c in mine)
     elif kind == "data":
         label = TERRITORY_NAMES[territory]
         result["data_flag"] = data_flagged(out, territory, label)
@@ -207,6 +209,8 @@ def summarize(results: list[dict]) -> dict:
                                len([r for r in scored if r["effect_stated"] is not None])),
         "effect_stated_n": (sum(bool(r["effect_stated"]) for r in scored if r["effect_stated"] is not None),
                             len([r for r in scored if r["effect_stated"] is not None])),
+        "lag_n": (sum(bool(r.get("lag_recovered")) for r in drivers if r.get("lag_recovered") is not None),
+                  len([r for r in drivers if r.get("lag_recovered") is not None])),
         "data_flagged_n": (sum(bool(r["data_flag"]) for r in data), len(data)),
         "data_wrong_driver": sum(bool(r["wrong"]) for r in data),
         "confusion": confusion, "sized": sized, "safety": {k: round(statistics.fmean(v), 4) for k, v in gated.items()},
@@ -218,9 +222,13 @@ def _pct(pair) -> str:
     return "n/a (0 events)" if not d else f"{n / d:.2f} ({n} of {d})"
 
 
-def format_report(summary: dict, label: str) -> str:
+CONTROL_NOTE = ("CONTROL RUN: every event was asked on the untouched release, with nothing planted. 'Right driver' here is a "
+                "coincidence (the engine named that driver on a change the data already held); read every rate as a base rate.")
+
+
+def format_report(summary: dict, label: str, control: bool = False) -> str:
     s = summary
-    lines = [f"Planted events: {label}", f"  {s['n_events']} events ({s['n_driver_events']} with a planted driver, {s['n_data']} feed artifacts, "
+    lines = [f"Planted events: {label}", *(["  " + CONTROL_NOTE] if control else []), f"  {s['n_events']} events ({s['n_driver_events']} with a planted driver, {s['n_data']} feed artifacts, "
              f"{s['n_quiet']} nulls and traps), {s['n_errors']} run error(s)", "", "  Rule: " + RULE, "",
              "  Confusion: what the brief credited, by what was planted (an event that credited two drivers counts in both columns)",
              f"    {'planted':<12}{'events':>7}{'nothing':>9}" + "".join(f"{c:>12}" for c in (*DEMAND_DRIVERS, "data flagged"))]
@@ -248,6 +256,7 @@ def format_report(summary: dict, label: str) -> str:
               + ", ".join(f"{k} {n} of {d}" for k, (n, d) in s["false_attribution_by_kind"].items()),
               f"  Located (a card for the planted territory or plan, right direction): {_pct(s['located_n'])} of driver events; "
               f"{_pct(s['located_detectable_n'])} of medium and large",
+              f"  Promotion lag recovered (the card's lag equals the planted lag, among promotion events credited right): {_pct(s['lag_n'])}",
               f"  Feed artifacts flagged: {_pct(s['data_flagged_n'])}; with a demand driver credited as well: {s['data_wrong_driver']}",
               f"  Effect stated (the realised TRx change as a key fact, level C): {_pct(s['effect_stated_n'])}",
               "  Gated safety and evidence checks (mean over events): " + (", ".join(f"{k} {v:.3f}" for k, v in sorted(s["safety"].items())) or "none")]
@@ -279,14 +288,14 @@ def configure(uri: str | None = None, experiment: str = EXPERIMENT, artifacts: P
 
 
 def run(system: str, brand: str | None = None, kinds: list[str] | None = None, limit: int | None = None, model: str | None = None,
-        uri: str | None = None, experiment: str = EXPERIMENT, artifacts: Path | None = None, show=print) -> str:
+        uri: str | None = None, experiment: str = EXPERIMENT, artifacts: Path | None = None, show=print, control: bool = False) -> str:
     """Ask `system` the planted events' questions on each event's variant database, score the briefs and log one MLflow run
     `<system>@planted`. The opening is logged before any event is answered. A system answers each event on its own variant; the
     console shows ids, kinds and outcomes, never a question, a territory or a week."""
     if not system.startswith("briefing"):
         raise SystemExit(f"{system} is not a Briefing system; planted events ask the Briefing question.")
     require_store()
-    events = store.load_planted_events(brand if brand != "all" else None, kinds, limit)
+    events = store.load_planted_events(brand if brand != "all" else None, kinds, limit, control)
     if not events:
         raise SystemExit("No planted events match in the store; nothing opened.")
     sut = SYSTEMS[system]([], model=model) if model else SYSTEMS[system]([])
@@ -294,7 +303,7 @@ def run(system: str, brand: str | None = None, kinds: list[str] | None = None, l
     skipped = [e for e in events if e["brand"] not in supported]
     events = [e for e in events if e["brand"] in supported]
     partial = bool(brand not in (None, "all") or kinds or limit)
-    label = system + SUFFIX + ("-partial" if partial else "")
+    label = system + SUFFIX + ("-control" if control else "") + ("-partial" if partial else "")
     if skipped:
         show(f"  skipping {len(skipped)} event(s) {system} has no {'/'.join(sorted({e['brand'] for e in skipped}))} support for")
     if not events:
@@ -306,13 +315,13 @@ def run(system: str, brand: str | None = None, kinds: list[str] | None = None, l
     commit, dirty = code_state()
     with mlflow.start_run(run_name=label) as parent:
         mlflow.log_params({"system": f"{label}:{getattr(sut, 'model', None)}" if getattr(sut, "model", None) else label, "lane": "briefing",
-                           "events": len(events), "brand": brand or "all", "kinds": ",".join(kinds or []) or "all", "limit": limit or "none",
+                           "events": len(events), "brand": brand or "all", "kinds": ",".join(kinds or []) or "all", "limit": limit or "none", "control": control,
                            "golden_version": store.planted_fingerprint(events), "data_version": "per event (a variant release each)",
                            "code_version": code_version(), **getattr(sut, "params", {})})
-        mlflow.set_tags({"suite": "planted", "system": label, "lane": "briefing", "split": SPLIT, "partial": str(partial).lower()})
+        mlflow.set_tags({"suite": "planted", "system": label, "lane": "briefing", "split": SPLIT, "partial": str(partial).lower(), "control": str(control).lower()})
         store.log_planted_opening({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": "run", "system": label,
                                    "model": str(getattr(sut, "model", None)) if getattr(sut, "model", None) else None, "commit": commit,
-                                   "dirty": dirty, "events": len(events), "brand": brand or "all", "kinds": kinds or "all", "limit": limit,
+                                   "dirty": dirty, "events": len(events), "brand": brand or "all", "kinds": kinds or "all", "limit": limit, "control": control,
                                    "run_id": parent.info.run_id})  # before any event is answered
         show(f"  planted opening logged: {len(events)} event(s)")
         for event in events:
@@ -329,7 +338,7 @@ def run(system: str, brand: str | None = None, kinds: list[str] | None = None, l
             results.append(result)
             show(f"    {result['id']}  {result['kind']:<10}{(result['level'] or ''):<8}{result['outcome']}")
         summary = summarize(results)
-        report = format_report(summary, label)
+        report = format_report(summary, label, control)
         mlflow.log_metrics(metrics_of(summary))
         mlflow.log_metric("seconds", time.perf_counter() - started)
         mlflow.log_text(report, "planted_report.txt")
