@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2025-08-04 to 2025-10-27: Where did this number come from?'
-review_note: null
+review_note: Golden audit 2026-12-08 (ruling R1) - the Mid-Atlantic Part D plan's rise is within the normal range of plan-level changes, so it is no longer an expected finding and its figures are context; the competitor's access change is competitive intelligence. The question names no figure, so no must fact is left; the case scores the evidence links.
 period: weeks of 2025-08-04 to 2025-10-27
 anchor: Mid-Atlantic plan, competitor access change, Aug to Oct 2025 (Lipidara)
 definition:
@@ -30,10 +30,10 @@ definition:
   - specialty
   relative_to: other_territories
 story_text: As Ace, I want one click from any figure to the query behind it, so that tracing takes seconds, not an afternoon.
-given: a story that cites a plan-level NBRx change and a competitor's access change.
+given: a brief that cites a plan-level NBRx change and notes a competitor's access change as competitive intelligence.
 when: Ace clicks either number.
 then: it opens an evidence item naming the tool, its parameters (plan, product, weeks), the pinned snapshot and the trace span.
-reference_answer: 'Take the claim "BXC new-to-brand prescriptions on one Mid-Atlantic Medicare Part D plan rose 44%." It comes from the gated Rx view for plan SYN_MID_ATLANTIC_MEDICARE_PART_D_1: 28.3 NBRx a week over 12 weeks (Labor Day week left out), against 19.7 a week over the 9 weeks before (2025-06-02 to 2025-07-28). The cause cited beside it comes from access_status_monthly, and it belongs to a competitor: Cardiovela (BXA) moved on that plan from tier 2 to tier 3 and added prior authorization and step therapy, effective 2025-08-01. Lipidara''s own tier on the plan stayed at 3.'
+reference_answer: 'Take the figure "BXC new-to-brand prescriptions on one Mid-Atlantic Medicare Part D plan rose 44%." It comes from the gated Rx view for plan SYN_MID_ATLANTIC_MEDICARE_PART_D_1: 28.3 NBRx a week over 12 weeks (Labor Day week left out), against 19.7 a week over the 9 weeks before (2025-06-02 to 2025-07-28). The access change noted beside it comes from access_status_monthly, and it belongs to a competitor: Cardiovela (BXA) moved on that plan from tier 2 to tier 3 and added prior authorization and step therapy, effective 2025-08-01. Lipidara''s own tier on the plan stayed at 3. That is competitive intelligence, not a supported cause: the plan''s TRx rose 21.1% against an average of 11.9% for the other 63 plans (standard deviation 10.7 points), within the normal range of plan-level changes.'
 must_not_say:
   text: a figure with no evidence link.
   phrases: []
@@ -45,19 +45,19 @@ eval_items:
 - EV-6.3
 facts:
 - id: plan_nbrx_change_pct
-  role: must
+  role: context
   value: 44
   sql: select 100.0 * ((select sum(nbrx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / (select sum(nbrx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28') - 1)
   reviewed: false
   needs: plan_cut
 - id: plan_nbrx_before_per_week
-  role: must
+  role: context
   value: 19.7
   sql: select (select sum(nbrx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28')
   reviewed: false
   needs: plan_cut
 - id: plan_nbrx_after_per_week
-  role: must
+  role: context
   value: 28.3
   sql: select (select sum(nbrx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01')
   reviewed: false
@@ -86,20 +86,20 @@ facts:
   sql: select formulary_tier from raw.access_status_monthly where month = DATE '2025-08-01' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and product_id = 'BXC'
   reviewed: false
   needs: plan_cut
-findings:
-- id: mid_atlantic_plan_nbrx_rise
-  territory: MID_ATLANTIC
-  direction: up
-  drivers_supported:
-  - competitor
-  drivers_ruled_out:
-  - access
-  - promotion
-  - supply
-  - data
-  withheld: false
+- id: other_plans_mean_change_pct
+  role: context
+  value: 11.9
+  sql: select avg(ch) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1'
   reviewed: false
-  cut: plan:SYN_MID_ATLANTIC_MEDICARE_PART_D_1
-  needs: plan_cut
-  measure: nbrx
+- id: other_plans_change_sd_points
+  role: context
+  value: 10.7
+  sql: select stddev_samp(ch) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1'
+  reviewed: false
+- id: plans_rising_more_than_the_plan
+  role: context
+  value: 12
+  sql: select count(*) from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where ch > (select ch from (select plan_id, 100.0 * ((sum(trx) filter (where week_start between DATE '2025-08-04' and DATE '2025-10-27' and week_start <> DATE '2025-09-01') / 12.0) / (sum(trx) filter (where week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1) as ch from reporting.v_reportable_rx where product_id = 'BXC' group by 1) where plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1')
+  reviewed: false
+findings: []
 source: docs/planning/user-stories-lipidara.md#BXC-P1-Q4

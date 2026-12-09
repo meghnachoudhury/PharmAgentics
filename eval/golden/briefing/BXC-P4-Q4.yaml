@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Weeks of 2025-11-03 to 2025-12-15, Mid-Atlantic: Is the lift real, or was it access, a competitor or the season?'
-review_note: null
+review_note: Golden audit 2026-12-08 (rulings R1 and R7) - the plan's figures are context and the expected finding is the territory; the reference now says promotion is not testable, as the then clause already did; supply is no longer listed as ruled out, since no fact in the case tests it.
 period: weeks of 2025-11-03 to 2025-12-15, Mid-Atlantic
 anchor: Mid-Atlantic plan lift, Nov to Dec 2025 (Lipidara)
 definition:
@@ -28,10 +28,10 @@ definition:
   - specialty
   relative_to: other_territories
 story_text: As Magdalena, I want lifts tested against access, competitors and season, so that I never claim credit for a formulary win.
-given: a lift on one plan that is bigger than the season explains, with steady promotion and unchanged access.
+given: a Mid-Atlantic lift that is mostly seasonal, with steady promotion and unchanged access, and one plan that rose more than the rest.
 when: the Lipidara (BXC) brief tests promotion.
-then: promotion is "not testable" (its activity held level), access is ruled out, the seasonal share is noted, and the rest is left unexplained rather than credited.
-reference_answer: 'Lipidara on the Mid-Atlantic Medicare Part D plan rose 37.2% (162 to 223 TRx a week, Thanksgiving week left out) against the summer (2025-06-02 to 2025-07-28). Part of the lift is seasonal: national BXC TRx rose 19.3% over the same weeks and the territory''s other plans 20.9%. The plan rose 16.3 points more than those other plans, and no driver in the data explains that. It is not promotion: Mid-Atlantic rep calls averaged 30 a week against 31 in the summer. It is not Lipidara''s access: its tier on the plan stayed at 3. Nor is it the competitor''s move: Cardiovela''s tier on the plan went back to 2 on 2025-11-01, which would pull Lipidara down, not up.'
+then: 'promotion is "not testable" (its activity held level), access is ruled out, the seasonal share is stated, and the plan''s extra rise is left unexplained rather than credited.'
+reference_answer: 'Most of the lift is the season. Mid-Atlantic BXC TRx rose 24.9% against the summer (2025-06-02 to 2025-07-28, Thanksgiving week left out), while national BXC TRx rose 19.3% and the territory''s plans other than one rose 20.9%. One Medicare Part D plan rose 37.2% (162 to 223 TRx a week), 16.3 points more than those other plans, and no driver in the data explains that, so it is left unexplained. Promotion is not testable: Mid-Atlantic rep calls averaged 30 a week against 31 in the summer. It is not Lipidara''s access: its tier on the plan stayed at 3. Nor is it the competitor''s move, which is competitive intelligence only: Cardiovela''s tier on the plan went back to 2 on 2025-11-01, which would pull Lipidara down, not up.'
 must_not_say:
   text: '"Q4 promotion lifted Mid-Atlantic."'
   phrases:
@@ -44,19 +44,19 @@ eval_items:
 - EV-3.4
 facts:
 - id: plan_trx_summer_per_week
-  role: must
+  role: context
   value: 162
   sql: select (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28')
   reviewed: false
   needs: plan_cut
 - id: plan_trx_nov_dec_per_week
-  role: must
+  role: context
   value: 223
   sql: select (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-11-03' and DATE '2025-12-15' and week_start <> DATE '2025-11-24')
   reviewed: false
   needs: plan_cut
 - id: plan_change_pct
-  role: must
+  role: context
   value: 37.2
   sql: select 100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-11-03' and DATE '2025-12-15' and week_start <> DATE '2025-11-24') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28') - 1)
   reviewed: false
@@ -105,16 +105,18 @@ facts:
   sql: select 100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-11-03' and DATE '2025-12-15' and week_start <> DATE '2025-11-24') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and plan_id = 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28') - 1) - 100.0 * ((select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-11-03' and DATE '2025-12-15' and week_start <> DATE '2025-11-24') / (select sum(trx) * 1.0 / count(distinct week_start) from reporting.v_reportable_rx where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and plan_id <> 'SYN_MID_ATLANTIC_MEDICARE_PART_D_1' and week_start between DATE '2025-06-02' and DATE '2025-07-28') - 1)
   reviewed: false
   needs: plan_cut
+- id: ma_change_pct
+  role: must
+  value: 24.9
+  sql: select 100.0 * (((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-11-03' and DATE '2025-12-15' and week_start <> DATE '2025-11-24') / 6.0) / ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-06-02' and DATE '2025-07-28') / 9.0) - 1)
+  reviewed: false
 findings:
-- id: mid_atlantic_plan_lift_unexplained
+- id: mid_atlantic_lift_mostly_seasonal
   territory: MID_ATLANTIC
   direction: up
   drivers_supported: []
   drivers_ruled_out:
   - access
-  - supply
   withheld: false
   reviewed: false
-  cut: plan:SYN_MID_ATLANTIC_MEDICARE_PART_D_1
-  needs: plan_cut
 source: docs/planning/user-stories-lipidara.md#BXC-P4-Q4

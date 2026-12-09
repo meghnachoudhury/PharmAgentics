@@ -8,7 +8,7 @@ scenario: null
 split: dev
 status: draft
 question: 'Week of 2025-04-14: Which changes are big enough to make the brief?'
-review_note: null
+review_note: 'Golden audit 2026-12-08 (ruling R7) - the Mid-Atlantic week-over-week swing is context: the case compares with the previous four weeks, and the swing is the figure the case says not to headline.'
 period: week of 2025-04-14
 anchor: Quiet week, 2025-04-14 (Lipidara)
 definition:
@@ -52,7 +52,7 @@ facts:
   sql: with n as (select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start = DATE '2025-04-14'), a as (select avg(s) v from (select week_start, sum(trx) s from reporting.v_weekly_rx_kpis where product_id = 'BXC' and week_start between DATE '2025-04-14' - 28 and DATE '2025-04-14' - 7 group by 1)) select 100.0 * ((select * from n) / a.v - 1) from a
   reviewed: false
 - id: ma_wow_pct
-  role: must
+  role: context
   value: 29.6
   sql: select 100.0 * ((select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and week_start = DATE '2025-04-14') / (select sum(trx) from reporting.v_weekly_rx_kpis where product_id = 'BXC' and territory_id = 'MID_ATLANTIC' and week_start = DATE '2025-04-07') - 1)
   reviewed: false
