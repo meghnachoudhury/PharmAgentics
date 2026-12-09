@@ -125,6 +125,7 @@ class Period:
     baseline_all: list[str] = field(default_factory=list)  # the comparison weeks as chosen, before any holiday week is left out (brief-011 I10)
     holiday_in: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks among the comparison weeks (every comparison) that are kept
     left_out: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks left out of the comparison weeks (holiday_weeks = leave_out)
+    screen_left_out: dict = field(default_factory=dict)  # week -> holiday name: holiday weeks left out of the multi-week screen window (leave_out)
     holiday_kept: dict = field(default_factory=dict)  # week -> holiday name: leave_out found no other week left, so the holiday weeks are kept
 
     @property
@@ -723,7 +724,7 @@ def screen_weeks(reg: Registry, p: Period, series: dict | None = None) -> list[s
                      if w >= p.first and all(w in series[t] for t in p.ok)]
         if p.definition.holiday_weeks == "leave_out":  # the same reduced set as the comparison weeks (brief-011 I10)
             preceding, left, _ = leave_out_holidays(reg, preceding)
-            p.left_out.update(left)
+            p.screen_left_out.update(left)
         return preceding
     return list(p.baseline)
 

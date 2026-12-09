@@ -547,14 +547,16 @@ def holiday_sentence(p) -> str:
     other week would remain, the holiday weeks are kept and said to be. Empty when the comparison holds no holiday week."""
     def each(weeks: dict) -> str:
         return " and ".join(f"{w} ({name})" for w, name in sorted(weeks.items()))
+    screen = (f" The material-change screen leaves out the holiday weeks {', '.join(f'{w} ({n})' for w, n in sorted(p.screen_left_out.items()))}."
+              if p.screen_left_out else "")
     if p.left_out:
-        return f" Left out of the comparison as holiday weeks: {', '.join(f'{w} ({n})' for w, n in sorted(p.left_out.items()))}; the window is not extended."
+        return f" Left out of the comparison as holiday weeks: {', '.join(f'{w} ({n})' for w, n in sorted(p.left_out.items()))}; the window is not extended.{screen}"
     if p.holiday_kept:
-        return f" Every comparison week is a holiday week ({each(p.holiday_kept)}), so they are kept."
+        return f" Every comparison week is a holiday week ({each(p.holiday_kept)}), so they are kept.{screen}"
     if p.holiday_in:
         one = len(p.holiday_in) == 1
         return f" The comparison weeks include {each(p.holiday_in)}, {'a holiday week' if one else 'holiday weeks'}; {'it is' if one else 'they are'} kept."
-    return ""
+    return screen
 
 
 def national_data_sentence(p) -> str:
