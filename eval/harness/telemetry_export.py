@@ -59,7 +59,7 @@ def _run(r) -> dict:
         "started": datetime.fromtimestamp(r.info.start_time / 1000, timezone.utc).isoformat(timespec="minutes"),
         "minutes": round((r.info.end_time - r.info.start_time) / 60000, 1) if r.info.end_time else None,
         "system": system, "model": p.get("system", system).partition(":")[2] or None,
-        "lane": t.get("lane", p.get("lane", "all")), "control": system in CONTROLS,
+        "lane": t.get("lane", p.get("lane", "all")), "control": system.partition("@")[0] in CONTROLS,  # reference@BXC too
         "cases": int(p.get("cases", 0) or 0), "reruns": int(p.get("reruns", 1) or 1), "judge": p.get("judge", "off"),
         "code_version": p.get("code_version", "")[:12], "data_version": p.get("data_version", "")[:12],
         "metrics": {k: v for k, v in metrics.items() if not any(h in k.lower() for h in JUDGE_HINTS)},
@@ -123,7 +123,7 @@ def cases_block(insights: dict, labels: dict[str, dict]) -> dict:
             if agent_system and lane == "briefing":
                 used.append("numbers_lost")
             entries.append({
-                "system": system, "lane": lane, "control": system.partition(":")[0] in CONTROLS,
+                "system": system, "lane": lane, "control": system.partition(":")[0].partition("@")[0] in CONTROLS,
                 "run_id": run["run_id"][:8], "started": run["started"], "golden_version": run["golden_version"],
                 "scorers": used, "kinds": {k: kind_of(k) for k in used}, "units": {k: unit_of(k) for k in used},
                 "report_only": [k for k in used if any(h in k.lower() for h in JUDGE_HINTS)],

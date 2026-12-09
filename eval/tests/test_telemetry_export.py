@@ -258,6 +258,8 @@ def test_a_run_says_which_scoring_rule_it_was_scored_with():
                                                metrics={f"{k}": v for k, v in LEVELS.items()}))
     out = _run(run)
     assert out["scoring_version"] == "2026-12-08"
+    run.data.tags["system"] = "reference@BXC"
+    assert _run(run)["control"] is True  # a Lipidara control is a control too
     m = out["metrics"]
     assert m["key_fact_recall_visible_pooled"] == 0.9 and m["key_fact_recall_anywhere_pooled"] == 1.0 and m["checks_unrun"] == 0.0
 

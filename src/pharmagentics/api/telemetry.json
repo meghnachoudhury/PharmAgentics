@@ -1,5 +1,5 @@
 {
- "exported": "2026-12-09T07:57+00:00",
+ "exported": "2026-12-09T08:09+00:00",
  "source": "golden set (MLflow)",
  "note": "Scores from the golden questions. Scores from a model judge are shown for reference only.",
  "targets": {
@@ -214,7 +214,7 @@
    "system": "reference@BXC",
    "model": null,
    "lane": "all",
-   "control": false,
+   "control": true,
    "cases": 24,
    "reruns": 1,
    "judge": "off",
@@ -1731,7 +1731,7 @@
    "system": "reference@BXC",
    "model": null,
    "lane": "all",
-   "control": false,
+   "control": true,
    "cases": 24,
    "reruns": 1,
    "judge": "off",
@@ -2975,7 +2975,7 @@
   }
  ],
  "cases": {
-  "generated": "2026-12-09T07:57:28+00:00",
+  "generated": "2026-12-09T08:09:34+00:00",
   "targets": {
    "key_fact_recall": 0.85,
    "finding_recall": 0.9
@@ -9435,7 +9435,7 @@
    {
     "system": "reference@BXC",
     "lane": "briefing",
-    "control": false,
+    "control": true,
     "run_id": "3a3f1d93",
     "started": "2026-11-27T18:31+00:00",
     "golden_version": "37d5cdcaf854",
