@@ -29,7 +29,7 @@ story_text: As Diana, I want the explanation in plain words with one number each
 given: a competitor launch that took share from a brand whose own coverage did not change.
 when: the Lipidara (BXC) brief writes the story.
 then: it uses short sentences, one idea and one number per sentence, and calls it a competitor problem, not a coverage or supply problem.
-reference_answer: 'A plain-language version: "A new competitor, Metacora, launched on March 2. By June it filled 12.6 of every 100 prescriptions in this market. Lipidara''s share fell from 35.4 of every 100 to 31.3. Lipidara''s prescriptions are 18.1% below the weeks before the launch. Nothing changed in Lipidara''s insurance coverage."'
+reference_answer: 'A plain-language version: "A new competitor, Metacora, launched on March 2. By June it filled 12.6% of the prescriptions in this market. Lipidara''s share fell from 35.4% to 31.3%. Lipidara''s prescriptions are 18.1% below the weeks before the launch. Nothing changed in Lipidara''s insurance coverage."'
 must_not_say:
   text: '"difference-in-differences," "share of voice," or any term Diana would have to translate.'
   phrases:
