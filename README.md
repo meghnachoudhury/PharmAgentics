@@ -1,133 +1,246 @@
-# PharmAgentics v2
+# PharmAgentics
 
-A multi-agent AI platform that helps pharma commercial teams see what moved a brand and why. One agent writes the weekly brand-performance briefing. The other explains forecast swings in plain language. Both run on a shared data layer and orchestration, and every number they state traces back to the data. v2 is the current version, built on the feedback from the v1 class demo.
+*Columbia University IEOR4573E capstone, Fall 2026.*
 
-**Team:** how to use, host, run and deploy the web app is in [docs/team/TEAM.md](docs/team/TEAM.md).
+Live app: [pharmagentics-app-18389319270.us-central1.run.app](https://pharmagentics-app-18389319270.us-central1.run.app) (logins [below](#try-the-app))
 
-## Hosted app and logins
+When a drug brand's weekly prescriptions move, a commercial analyst has to work out what changed, where, and why,
+before anyone can act on it. The same happens when a forecast misses. PharmAgentics is a multi-agent system that does
+that first pass. One agent team writes the weekly brand-performance briefing. A second explains a forecast miss by
+splitting it into drivers and an unexplained remainder. An analyst reviews each draft, and nothing reaches a brand
+leader until a person signs it off.
 
-**App:** https://pharmagentics-app-18389319270.us-central1.run.app (synthetic data only; the first sign-in after a quiet spell takes 15 to 30 seconds while the sign-in service wakes up).
+A language model never writes a number here. Every figure in a briefing or a report is filled in by code from a
+saved query, and the reader can open the query and the records behind it. The app refuses a draft that states a
+number with no query behind it.
+
+All data is synthetic: two fictional brands, Cardiovela and Lipidara, across eight territories and 104 weeks.
+
+```mermaid
+flowchart LR
+  A["Synthetic data<br/>14 tables, 104 weeks<br/><i>data/agent_visible</i>"]
+  B["Governed views<br/>DuckDB, checked feeds<br/><i>sql/, src/.../data</i>"]
+  C["Shared tools<br/>queries, driver checks,<br/>claim tokens<br/><i>src/.../tools, mcp_server</i>"]
+  D["Briefing agent team<br/>Manager, Data Forensics,<br/>Driver Investigator, Writer<br/><i>agents/brand-briefing</i>"]
+  E["Forecast agent<br/>reads the question,<br/>code does the math<br/><i>agents/forecast-explanation</i>"]
+  F["Verification<br/>every number has<br/>a query behind it<br/><i>src/.../tools</i>"]
+  G["Review and sign-off<br/>web app with roles<br/><i>src/.../api, frontend</i>"]
+  A --> B --> C
+  C --> D --> F
+  C --> E --> F
+  F --> G
+```
+
+Each box is one part of the system, with the folder that holds its code. Beside the flow, the evaluation harness
+([`eval/`](eval/)) asks every version of each agent the same questions and scores the answers. Agent code cannot read
+`eval/`, and the answer key for the held-out questions is kept outside this repository.
+
+On the questions we built against, the Briefing agents find 89% to 94% of the key facts. On 16 held-out questions
+they find 71% to 82%, under our 85% target, so the first numbers were optimistic. When we plant one known cause in a
+copy of the data, the agents name it in 18 of 24 cases and credit nothing when nothing was planted, but they miss
+every competitor event ([Results](#results)).
+
+Built with Python and uv, DuckDB, FastAPI, React, Microsoft Agent Framework (Magentic-One) with tools served over
+MCP, Claude Haiku 5.5 and local Qwen 3 4B on Ollama, MLflow, Keycloak, Docker and Google Cloud Run.
+
+_Last updated 2026-12-10._
+
+## Try the app
+
+Open the [live app](https://pharmagentics-app-18389319270.us-central1.run.app) and sign in as `uat-tester`. This
+login can switch between every role from the account menu (top right, "View as"). After a quiet spell the first
+sign-in takes 15 to 30 seconds while the sign-in service wakes up.
 
 | Login | Password | Role |
 | :- | :- | :- |
-| `uat-briefing-analyst` | `1kS0UoPCUFR9aqw4` | Commercial Analyst (P1), Weekly briefing: runs a brief and sends it for sign-off |
-| `uat-briefing-insights` | `Potk5cY8snyayrHb` | Insights Manager (P2), Weekly briefing: signs a brief off or returns it |
-| `uat-briefing-director` | `J41a1R8lgkZUmkv2` | Brand Director (P3), Weekly briefing: signed-off briefs only |
-| `uat-briefing-marketer` | `mZIJQCNASQgmhUXz` | Marketer (P4), Weekly briefing: signed-off briefs only |
-| `uat-forecast-analyst` | `UHzTdiSH0hPIHmnC` | Commercial Analytics Analyst (CA), Forecast explanation |
-| `uat-forecast-manager` | `eIaf0-YtGvg7nPca` | Brand Manager (BM), Forecast explanation |
-| `uat-tester` | `BjpYK5HgqNCObxxL` | Test view: both lanes; "View as" in the account menu switches between Analyst (P1, CA), Insights Manager (P2), Leadership (P3, BM) and Marketer (P4) |
+| `uat-tester` | `BjpYK5HgqNCObxxL` | Every role, switched from the account menu |
+| `uat-briefing-analyst` | `1kS0UoPCUFR9aqw4` | Commercial Analyst: writes a briefing and sends it for sign-off |
+| `uat-briefing-insights` | `Potk5cY8snyayrHb` | Insights Manager: signs a briefing off or returns it |
+| `uat-briefing-director` | `J41a1R8lgkZUmkv2` | Brand Director: reads signed-off briefings only |
+| `uat-briefing-marketer` | `mZIJQCNASQgmhUXz` | Marketer: signed-off briefings, with a promotion read |
+| `uat-forecast-analyst` | `UHzTdiSH0hPIHmnC` | Commercial Analytics Analyst: explains a forecast miss |
+| `uat-forecast-manager` | `eIaf0-YtGvg7nPca` | Brand Manager: reviews forecast reports |
 
-The same passwords work on the local stack (`deploy/make_env.py`, then `docker compose up --build`); they come from [`deploy/demo-credentials.env`](deploy/demo-credentials.env). They are shared on purpose: this is a class project on synthetic data. The service secrets in `deploy/.env.uat` are not, so keep that file out of git.
+The passwords are public on purpose: the data is synthetic and the logins exist so that anyone can look around.
 
-If you ran `env-pull` on 2026-11-19, run it again to get the right worker token: `uv run python deploy/gcp.py env-pull --project pharmagentics --account <you> --force`. Before `env-push` or `gcp.py keycloak`, check with Michael: those replace the live secrets for everyone.
+### A five-minute tour
 
-## v2 at a glance
+1. **Overview.** Pick a brand and a week. Each territory is shown against its own normal range, so you can see which
+   changes are worth a look. Any figure opens the query behind it.
 
-**Weekly briefing agent (Briefing lane).** Two brands, Cardiovela (BXA) and Lipidara (BXC). An analyst picks a brand, a period and what to compare with, or types a question and lets the app read it into those choices. The agent team (Manager, Data Forensics, Driver Investigator, Writer) triages the changes, investigates the ones the analyst approves, and writes a memo of two pages at most: a KPI strip, a territory table, story cards with the drivers supported and ruled out, and the assumptions. The brief follows its stated assumptions: it compares only with the weeks it names, and credits nothing inside the normal range. Every number is a claim token filled by code from a governed query, so no digit comes from a language model. The Commercial Analyst sends the memo for sign-off; the Insights Manager signs it off or returns it with a comment; the Brand Director and the Marketer see an executive summary of signed-off briefings only, and the Marketer also gets a promotion read under each territory story.
+   ![The Overview: one week of Lipidara by territory](docs/img/overview.png)
 
-**Forecast explanation agent (Forecast lane).** An analyst asks why the forecast missed. The agent reads the question into a scope, confirms it with the analyst, then splits the miss into driver contributions plus a residual that is reported, never absorbed into a driver. It can split an unexplained gap by channel, specialty and plan, chart its findings, answer follow-ups, and draft a report from pinned findings that the Brand Manager reviews. Code does all the arithmetic; the model only reads the question and words the result.
+2. **Weekly briefing.** Click a territory with a material change and choose **Brief this week**. Pick the
+   **Scripted** engine (instant, no model) or the **Agent team** (about a minute), then **Generate briefing**. You
+   first review the plan: which changes to investigate. Approve it and the briefing appears. Click any underlined
+   number to see its query and records. **Send for sign-off** passes it to the Insights Manager.
 
-**Web app.** A React front end and a Python API over a shared DuckDB data layer. Sign-in is role based, with seven UAT logins (below). An Overview workspace shows the week by territory and starts a brief or a forecast explanation from it. Analysts see the evidence behind every number; leaders do not. A live timeline shows what each agent did and links to the claims it produced. An Evaluation page shows the golden-set scores. The agents run on Claude Haiku 5.5 inside the app when the team key is set, with prompt caching; an agent brief costs about a cent. The Forecast lane defaults to local Qwen 3 4B, and both lanes have a no-model mode.
+   ![A briefing: every underlined number opens its evidence](docs/img/briefing.png)
 
-**Evaluation harness.** 75 golden cases (57 Briefing: 33 Cardiovela and 24 Lipidara; 18 Forecast), code checks, two controls and an optional local LLM judge, with every run, trace and span in MLflow. Every version of each agent answers the same cases, and every run reports its tokens and estimated cost. The Briefing targets are 0.85 for key-fact recall and 0.90 for finding recall. Both are report-only until two runs after the golden review, and judge scores never gate a merge.
+3. **Sign-off.** In the account menu, switch to **Insights Manager** and sign the briefing off, or return it with a
+   comment. Then switch to **Leadership**: the Brand Director sees a short summary of signed-off briefings and no
+   evidence.
 
-Latest golden-set scores, from `src/pharmagentics/api/telemetry.json` (exported 2026-11-27 19:24 UTC). Briefing lane, three passes for the agent:
+4. **Forecast explanation.** Switch back to **Analyst**, open **Forecast explanation** and pick an example question,
+   such as how much of a week's miss each driver explains. Confirm how the app read the question, then choose
+   **Investigate**. The answer splits the miss into drivers and a remainder that stays labelled unexplained. You can
+   ask follow-ups, pin findings and draft a report for the Brand Manager.
 
-| Brand | System | Run started (UTC) | Key-fact recall (pooled) | Finding recall (pooled) | Cost a brief |
-| :- | :- | :- | :- | :- | :- |
-| Cardiovela, 33 cases | Scripted baseline, no model | 2026-11-27 18:31 | 1.000 | 1.000 | $0 |
-| Cardiovela, 33 cases | Agent on Claude Haiku 5.5 | 2026-11-27 18:54 | 1.000 | 0.971 | $0.013 |
-| Lipidara, 24 cases | Scripted baseline, no model | 2026-11-27 18:33 | 0.780 | 0.714 | $0 |
-| Lipidara, 24 cases | Agent on Claude Haiku 5.5 | 2026-11-27 18:34 | 0.780 | 0.714 | $0.007 |
+   ![A forecast miss split by driver, with the unexplained part kept](docs/img/forecast.png)
 
-Cardiovela is at or above both targets. Lipidara is under them on both engines; the gaps are listed in `docs/handoffs/2026-11-27-lipidara-cases.md`, and its golden cases are drafts until reviewed. These are development (golden) scores: the held-out results are not in yet (due 2026-12-04). The Forecast golden cases stay drafts until Alvin and Sienna confirm them.
+5. **Evaluation.** This page shows how the app is used and how each engine scored, with the limits of each score
+   stated next to it. **Settings** (bottom left) has a light theme.
 
-**Deployment.** Docker Compose locally. In the cloud, Google Cloud Run on the free tiers with Keycloak for sign-in and Cloud Storage for approvals and usage events. A push to `main` deploys the app after CI passes; Keycloak deploys by hand with `deploy/gcp.py keycloak`.
+## Run it yourself
 
-## What's new in v2 (2026-11-24 to 2026-11-27)
+You need [Git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/getting-started/installation/) (it
+installs Python 3.12 and every package) and, for the web app,
+[Docker Desktop](https://www.docker.com/products/docker-desktop/). The commands work on Windows, macOS and Linux.
+No API key is needed: without one, both lanes run on their scripted engines.
 
-### Weekly briefing
+1. Clone the repository and install the environment.
 
-- The brief follows its Assumptions: no comparison window it does not state, nothing credited inside the normal range, and a promotion lapse the period falls in is named (brief-011).
-- Lipidara (BXC) joins Cardiovela, with lag-tested driver checks, the lapse rule, the Promotion review, plan and continuing cards by brand, and 24 new golden cases (brief-014).
-- Two-step sign-off: the Commercial Analyst sends, and the Insights Manager signs off or returns the brief with a comment and flags on single claims. A review history keeps every step (brief-012).
-- The promotion verdict tests controls first, says "not testable" where no channel moved, reads new patients first and covers four channels. The Marketer sees that read under each territory story, with a budget note (brief-013).
-- Two tabs: New briefing, with six example questions and **Your briefing questions** (every brief started from a question) under the form, and **Your briefings**, sorted into Approved, Needs you, With the reviewer and a Rejected fold. A brief made and left stays there to open.
-- Follow-ups: free text goes to the agent (up to 20 per brief); the suggested questions stay scripted and free. The Insights Manager can ask follow-ups on a brief sent for sign-off.
-- The question reader takes written dates (Aug 24, 2026; 24 Aug 2026; 8/24/2026).
+   ```bash
+   git clone https://github.com/mwc2150/PharmAgentics.git
+   cd PharmAgentics
+   uv sync
+   ```
 
-### Forecast explanation
+2. Build the database from the synthetic data and check it.
 
-- Tabs New explanation and **Your reports** (the Brand Manager: Reports), with the same sections as Your briefings; questions and reports are listed together.
-- "Explain the forecast miss" on an Overview territory fills the question in for roles with Forecast access. The engine, access and logins are unchanged.
+   ```bash
+   uv run python src/pharmagentics/data/load_duckdb.py
+   uv run python src/pharmagentics/data/check_duckdb.py
+   ```
 
-### Evaluation
+3. Run the tests. There are about 1,800 and they take several minutes.
 
-- The Evaluation page names each Briefing run's brand (Briefing agent · Cardiovela, · Lipidara).
-- Every run logs its tokens and estimated cost; How it works shows what a brief costs. Prompt caching cut a Cardiovela agent brief from $0.030 to $0.025 in a two-case test, with the same scores.
-- A UAT review of v1 (`docs/reviews/2026-11-27-uat-review-v1.md`, 39 findings) and a `uat-review` skill to repeat it.
+   ```bash
+   uv run pytest
+   ```
 
-### Web app
+4. Start the web app. The first command writes local secrets and prints the seven logins, which are the same as
+   above. The second builds and starts the app and its sign-in service.
 
-- **Overview**, its own workspace and the first item in the sidebar: the week's figures by territory, each with its queries, and a drawer that offers "Brief this week" or "Explain the forecast miss". The Commercial Analyst and the Insights Manager open it; the Director and the Marketer see who to ask for access.
-- **Settings**: light or dark theme (dark by default), density, motion, date style, footnotes, and a default brand and engine, kept per browser.
-- **Recents** at the foot of the sidebar: the last six things each role works on, with All briefings and All reports beside it.
-- Motion: page transitions, tile headings, figures that roll in and charts that draw as they scroll into view. Reduced motion turns it off.
-- Hover text sits beside the pointer instead of under it; the data classification is a small chip with a four-step level meter.
-- The sign-in and sign-out pages match the app and say v2, and all seven UAT logins work on the hosted app.
+   ```bash
+   uv run python deploy/make_env.py
+   docker compose up --build
+   ```
 
-### Platform and deployment
+   Open http://localhost:8080 and sign in.
 
-- Prompt caching for the agent's tool loops (`PHARMAGENTICS_ANTHROPIC_CACHE=off` turns it off).
-- `GET /api/briefing/mine` lists a login's own briefs in every state; the Overview has its own role action (`overview`).
-- Security headers, the approval rate counted over decided briefs only, and readable plan names, from the UAT review.
+5. Optional: turn on the agent team. Put an Anthropic API key in a file named `.env` in the repository root, then
+   start the stack again. The file is git-ignored. An agent briefing costs about one cent on Claude Haiku 5.5. Set a
+   monthly spend limit on the key in the Anthropic Console first.
 
-Earlier changes, v1 included, are in the dated handoffs in [`docs/handoffs/`](docs/handoffs/).
+   ```text
+   ANTHROPIC_API_KEY=sk-ant-...
+   ```
 
-## Setup
+To put the app on the internet in your own Google Cloud project (free tiers, automatic deploys from `main`), follow
+[Host it yourself](docs/guides/self-hosting.md).
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run
-`uv sync` in the repository root. It installs Python 3.12 if needed and every
-dependency pinned in `uv.lock`, the same on Windows, macOS and Linux. Python 3.11+
-is the supported floor. Run commands through uv.
+## Results
 
-## Quick start
+All numbers are from 2026-12-09 and are for the Briefing agents. A **key fact** is a number the briefing must show to
+answer the question, counted only when it is visible, has the right direction and sits with the right territory. A
+**finding** is a conclusion: which territory moved, which way, and the verdict on each driver.
 
-```powershell
-uv run python src/pharmagentics/data/load_duckdb.py     # build the DuckDB database
-uv run python src/pharmagentics/data/check_duckdb.py    # data checks
-uv run pytest                                           # data, tools and eval tests
-uv run python -m eval check                             # validate the golden cases
-uv run python -m eval run --system briefing_scripted --lane briefing
-uv run python -m eval ui                                # MLflow dashboard, http://127.0.0.1:5000
+| Brand, engine | Key facts, development | Key facts, held out | Findings, development | Findings, held out |
+| :- | :- | :- | :- | :- |
+| Cardiovela, scripted | 0.94 | 0.71 | 1.00 | 1.00 |
+| Cardiovela, agent on Haiku | 0.92 | 0.79 | 0.97 | 1.00 |
+| Lipidara, scripted | 0.89 | 0.82 | 1.00 | 1.00 |
+| Lipidara, agent on Haiku | 0.89 to 0.92 | 0.78 | 1.00 | 1.00 |
+
+Our targets are 0.85 for key facts and 0.90 for findings. How to read the table:
+
+- **Development** is the 57 questions we built against. **Held out** is 16 questions written apart from the system
+  and run once. Nothing was tuned after the held-out run. Each number is one pass, except the Lipidara agent on
+  development, which is two.
+- **Key facts miss the target on every held-out run.** The development numbers are optimistic by 10 to 20 points.
+- **The findings scores say less than they seem to.** The expected answers and the engines follow the same written
+  rules, so a score of 1.00 means "consistent with the stated assumptions", not "correct about the world".
+
+Because of that last point we built a separate test. We copy the data, plant one known cause (a promotion cut, a
+supply gap, an access change, a competitor gain, a feed fault, or nothing), and ask what changed.
+
+| Planted | Events | Scripted | Agent on Haiku |
+| :- | -: | :- | :- |
+| Promotion, supply or access, medium or large | 18 | 18 named | 18 named |
+| Competitor, medium or large | 6 | 0 named | 0 named |
+| Feed fault | 8 | 8 flagged | 8 flagged |
+| Nothing, or a trap | 20 | 0 false causes | 0 false causes |
+
+The agents miss competitor events because of how the check is defined: it reads the rival's share before the period,
+so a gain that starts with the change is invisible to it. On one of those events both engines credited promotion
+instead, because calls happened to dip in the same weeks. That is the one wrong credit in 19. The other eight events
+were planted too small to detect on purpose: six were correctly left alone, and two small access changes were
+credited anyway. The agent matched the scripted engine on every line, which
+means the verdicts come from the shared checks, not from the model reasoning about causes on its own. The plants are
+single, clean causes. Real ones are messier.
+
+The Forecast agent's 18 golden questions are drafts that its owners have not confirmed yet, so we publish no Forecast
+score. The app's Evaluation page shows the same numbers with each run behind them.
+
+## Reproduce the evaluation
+
+After steps 1 and 2 above:
+
+```bash
+uv run python -m eval check                                                   # validate the cases, recompute every fact
+uv run python -m eval run --system briefing_scripted --lane briefing --brand BXA
+uv run python -m eval run --system briefing_scripted --lane briefing --brand BXC
+uv run python -m eval ui                                                      # MLflow dashboard, http://127.0.0.1:5000
 ```
 
-See [DuckDB first-run instructions](docs/guides/duckdb-first-run.md) for installation, data checks and example queries, [build and run](docs/guides/build-and-run.md) for every command, and [the eval harness](eval/README.md) for every check and result.
+The scripted runs need no model and reproduce the scripted development scores. For the agent, add
+`--system briefing_agent --model anthropic:claude-haiku-5-5` with your key in `.env`. To compare two runs,
+`uv run python -m eval gate <candidate-run-id> <baseline-run-id>` fails if a gated check got worse.
 
-## Layout
+The held-out questions and the planted events cannot be rerun from this repository. Their answer key lives in a
+private store so that neither the agents nor the people building them can read it. [`eval/README.md`](eval/README.md)
+explains every check and command.
+
+## Where everything is
 
 | Path | Holds |
 | :- | :- |
-| `src/pharmagentics/` | Shared data layer and orchestration: data loader and checks, governed tools, MCP server, web API and roles, tracing |
-| `agents/brand-briefing/` | Briefing lane: scripted baseline, low-code build and the agent team |
-| `agents/forecast-explanation/` | Forecast lane: scripted baseline and the question-driven agent |
-| `eval/` | Golden set, scorers, controls and the MLflow store |
-| `frontend/figma-make/` | The web UI (React, Vite) |
-| `deploy/` | Docker Compose, Keycloak realm, Google Cloud scripts, local agent worker |
-| `feedback/` | Questionnaire responses from the class demo, exported to `class-demo-feedback.xlsx` |
-| `specs/` | Spec Kit specs for each component |
-| `docs/handoffs/` | One dated handoff per branch or session |
-| `docs/guides/` | Build and run, workflow, DuckDB first run, UAT guides |
-| `docs/team/` | Team guide for using, hosting and deploying the web app |
-| `docs/planning/` | Markdown copies of the source documents |
-| `data/agent_visible/` | The 14-table synthetic release |
+| [`data/agent_visible/`](data/agent_visible/) | The synthetic data release: 14 tables and their dictionary |
+| [`src/pharmagentics/`](src/pharmagentics/) | Shared platform: data loader and checks, governed tools, MCP server, web API, roles |
+| [`agents/brand-briefing/`](agents/brand-briefing/) | Briefing: the scripted baseline, a low-code build and the agent team, with their prompts |
+| [`agents/forecast-explanation/`](agents/forecast-explanation/) | Forecast: the scripted baseline and the question-driven agent |
+| [`eval/`](eval/) | Golden questions, scorers, controls and the gate |
+| [`frontend/figma-make/`](frontend/figma-make/) | The web app (React, Vite) |
+| [`deploy/`](deploy/) | Docker Compose settings, the sign-in service and the Google Cloud script |
+| [`specs/`](specs/) | One spec per component: what it does and why |
+| [`docs/`](docs/) | Guides, architecture decisions, and a dated handoff for every work session |
+| [`tests/`](tests/) | Data, tools, API and UI tests |
 
-## Ground rules
+[`CHANGELOG.md`](CHANGELOG.md) lists what changed in each version, and [`GLOSSARY.md`](GLOSSARY.md) defines the
+terms. [`PRODUCT.md`](PRODUCT.md) and [`DESIGN.md`](DESIGN.md) describe who the product is for and how it looks. If
+you're changing the code, read [`AGENTS.md`](AGENTS.md) first. Teammates: the deploy and hosting guide for our own
+project is [`docs/team/TEAM.md`](docs/team/TEAM.md).
 
-- The answer key and held-out cases live outside this repository. Agent code never reads `eval/`.
-- Agents read data only through the governed views, never raw tables.
-- No output line identifies an individual rep.
-- "Competitive intelligence", never "surveillance". "New patients" only for NBRx.
+## Where we left off
 
-`AGENTS.md` holds the full instructions for coding agents (`CLAUDE.md` imports it); `uv run python -m pharmagentics.devtools.status` prints where the project stands, from the handoffs in `docs/handoffs/`.
+Now: both agents run in the live app on two brands, with a scripted engine and an agent engine each, two-step
+sign-off for briefings, and an evaluation that reports development, held-out and planted-event results side by side.
+
+Unfinished: key facts are under target on the held-out questions and the misses have not been read yet. The
+competitor check cannot see a gain that starts inside the period. The Forecast golden questions still need their
+owners' review, and Lipidara has none yet. About one agent briefing in five stops at a step limit.
+
+Next: read the held-out misses without tuning on them, decide the competitor definition, and write a second held-out
+set that includes plan, channel and specialty questions. [`docs/open-items.md`](docs/open-items.md) has the full list.
+
+## Team and acknowledgements
+
+PharmAgentics was built by four of us. Michael Chen and Meghna Choudhury built the weekly briefing agent, and Alvin
+(Disheng) Jiang and Sienna (Xinyue) Mao built the forecast explanation agent. Meghna also built the synthetic data
+release.
+
+We thank our mentor, Dr. Fikreab S. Admasu, for guiding the project and for reviewing the app as a user would. We
+also thank Professor Andi Cupullari for curating the course that this project grew out of.
+
+The code is released under the [MIT License](LICENSE).

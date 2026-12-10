@@ -20,6 +20,8 @@ The seven passwords are shared on purpose (toy project, synthetic data): they ar
 
 After the app has been idle, the first sign-in takes 15 to 30 seconds while the sign-in service wakes up. A "Starting the sign-in service" page retries by itself.
 
+If you ran `env-pull` on 2026-11-19, run it again to get the right worker token: `uv run python deploy/gcp.py env-pull --project pharmagentics --account <you> --force`. Before `env-push` or `gcp.py keycloak`, check with Michael: those replace the live secrets for everyone.
+
 ## One-time setup
 
 1. **Repository.** Clone it, install [uv](https://docs.astral.sh/uv/getting-started/installation/), run `uv sync`, then load the data: `uv run python src/pharmagentics/data/load_duckdb.py`.
