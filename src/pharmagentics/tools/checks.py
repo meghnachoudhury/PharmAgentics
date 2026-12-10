@@ -138,8 +138,8 @@ def check_competitor(reg: Registry, terr: str, W, B, brand_id: str = "BXA", *, e
         own = own_availability_cause(reg, terr, W, brand_id) if gain is not None else None
         if gain is not None and own:  # I11: when the brand itself was short or restricted, the rival's gain is its effect
             return Check("competitor", "ruled_out",
-                         f"Competitor launch: ruled out as a cause. Metacora's volume moved here in the period, which follows {brand_id}'s own {own} change. "
-                         f"Before the change Metacora held {h} of the basket here against {e} elsewhere.", {"in_period": False, "follows": own})
+                         f"Competitor launch: ruled out as a local cause. Before the change Metacora held {h} of the basket here against {e} elsewhere. "
+                         f"Metacora's volume moved here in the period, which follows {brand_id}'s own {own} change.", {"in_period": False, "follows": own})
         if gain is not None:  # brief-011 I11: a gain that starts with the change, read from the competitor's own volume
             new, old = q.mean_weekly(W, terrs=[terr], product="BXE"), q.mean_weekly(ref, terrs=[terr], product="BXE")
             others = [t for t in gain["peers"]]
@@ -208,6 +208,9 @@ def competitor_weeks(W, B, launched: str, exact: bool) -> list[str]:
     return list(B) if exact else [w for w in B if w >= launched] or list(W)
 
 
+COMPETITOR_GAIN_SENTENCE = "A gain inside the period is read from its own volume, not its share."  # brief-011 I11
+
+
 def competitor_assumption(reg: Registry, W, B, *, exact: bool) -> str | None:
     """The Assumptions sentence for the competitor check's weeks (assumptions first: a check that reads other weeks
     than the comparison states them). B is what run_checks passes the check: the context weeks unless chosen."""
@@ -216,7 +219,7 @@ def competitor_assumption(reg: Registry, W, B, *, exact: bool) -> str | None:
         return None  # a chosen comparison is read as stated; its own story line says when it predates the launch
     weeks = competitor_weeks(W, B, launched, exact)
     span = f"the week of {weeks[0]}" if len(weeks) == 1 else f"{weeks[0]} to {weeks[-1]}"
-    return f"Metacora's local share: {span}; a gain inside the period is read from its own volume, not its share."
+    return f"Metacora's local share: {span}. {COMPETITOR_GAIN_SENTENCE}"
 
 
 COMPETITOR_FLOOR = 5.0  # basket share (points) below which Metacora is not a national story

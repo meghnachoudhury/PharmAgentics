@@ -102,6 +102,6 @@ def test_the_assumptions_state_the_reading():
     reg = Registry()
     try:
         line = competitor_assumption(reg, W, REF, exact=False)
-        assert "a gain inside the period is read from its own volume, not its share" in line
+        assert line.endswith("A gain inside the period is read from its own volume, not its share.")
     finally:
         reg.close()
