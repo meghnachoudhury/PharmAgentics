@@ -134,10 +134,71 @@ def check_competitor(reg: Registry, terr: str, W, B, brand_id: str = "BXA", *, e
     h = reg.claim("compare_competitors", here, pct_format, territory=terr, weeks="before the change")
     e = reg.claim("compare_competitors", elsewhere, pct_format, scope="other territories", weeks="before the change")
     if abs(gap) < 3:
+        gain = competitor_volume_move(reg, terr, W, ref, brand_id) if ref != list(W) else None
+        own = own_availability_cause(reg, terr, W, brand_id) if gain is not None else None
+        if gain is not None and own:  # I11: when the brand itself was short or restricted, the rival's gain is its effect
+            return Check("competitor", "ruled_out",
+                         f"Competitor launch: ruled out as a cause. Metacora's volume moved here in the period, which follows {brand_id}'s own {own} change. "
+                         f"Before the change Metacora held {h} of the basket here against {e} elsewhere.", {"in_period": False, "follows": own})
+        if gain is not None:  # brief-011 I11: a gain that starts with the change, read from the competitor's own volume
+            new, old = q.mean_weekly(W, terrs=[terr], product="BXE"), q.mean_weekly(ref, terrs=[terr], product="BXE")
+            others = [t for t in gain["peers"]]
+            c = reg.claim("compare_competitors", q.pct_change(new, old), pct_format, territory=terr, product="BXE", weeks=len(W))
+            o = reg.claim("compare_competitors", q.pct_change(q.mean_weekly(W, terrs=others, product="BXE"), q.mean_weekly(ref, terrs=others, product="BXE")),
+                          pct_format, scope="other territories", product="BXE", weeks=len(W))
+            return Check("competitor", "supported",
+                         f"Competitor: supported, as an association. Metacora's weekly prescriptions here {'rose' if gain['change'] > 0 else 'fell'} {c} "
+                         f"against its comparison weeks, against {o} in the other territories, while {brand_id} moved the other way. "
+                         f"Read from Metacora's own volume, not its share. Before the change Metacora held {h} of the basket here against {e} elsewhere.",
+                         {"in_period": True})
         return Check("competitor", "ruled_out",
                      f"Competitor launch: ruled out as a local cause. Before the change Metacora held {h} of the basket here against {e} elsewhere.")
     return Check("competitor", "supported",
                  f"Competitor launch: supported. Before the change Metacora held {h} of the basket here against {e} elsewhere.")
+
+
+def own_availability_cause(reg: Registry, terr: str, W, brand_id: str = "BXA") -> str | None:
+    """brief-011 I11: "supply" or "access" when the brand's own availability changed here in the period (the supply
+    check's fill threshold, or an access change on a plan: the two checks' own tests, read without claims). A rival's
+    volume gain beside one of them is the effect of patients switching, not the cause of the brand's fall."""
+    fill = reg.scalar(q.context_mean("inventory_weekly", "inventory_fill_rate", W, terr, product=brand_id))
+    if fill is not None and fill < 0.90:
+        return "supply"
+    return "access" if access_events(reg, terr, W, brand_id=brand_id) else None
+
+
+def competitor_volume_move(reg: Registry, terr: str, W, ref, brand_id: str = "BXA") -> dict | None:
+    """brief-011 I11: did Metacora's own volume move here in the period, against the brand? Its weekly reportable TRx in
+    the territory, the period against the competitor check's stated weeks (`ref`), read by the territory screen's
+    materiality rule: the change reaches the series' own normal range (`stages.normal_threshold`) and differs from
+    Metacora's change in the other territories by MATERIAL_GAP, so a national ramp after launch is not a local story.
+    The brand must have moved the other way over the same weeks. Share inside the period is never compared: it rises
+    mechanically when the brand's volume falls. Returns the change, the gap and the peer territories, or None. No claims."""
+    from .stages import MATERIAL_GAP, _mean, normal_threshold  # local: stages imports this module
+
+    if not (W and ref):
+        return None
+    need = [*W, *ref]
+    series: dict[str, dict[str, dict[str, float]]] = {"BXE": {}, brand_id: {}}
+    for product, t, w, x in reg.rows(f"select product_id, territory_id, week_start::varchar, sum(trx) from {q.RX} "
+                                     f"where product_id in ('BXE', '{brand_id}') group by 1, 2, 3"):
+        series[product].setdefault(t, {})[w] = float(x)
+    own, brand = series["BXE"].get(terr), series[brand_id].get(terr)
+    if not own or not brand or not all(w in own and w in brand for w in need):
+        return None
+    peers = {t: s for t, s in series["BXE"].items() if t != terr and all(w in s for w in need)}
+    then, peers_then = _mean([own[w] for w in ref]), sum(_mean([s[w] for w in ref]) for s in peers.values())
+    brand_then = _mean([brand[w] for w in ref])
+    if not then or not peers_then or not brand_then:
+        return None
+    change = _mean([own[w] for w in W]) / then - 1
+    gap = change - (sum(_mean([s[w] for w in W]) for s in peers.values()) / peers_then - 1)
+    brand_change = _mean([brand[w] for w in W]) / brand_then - 1
+    flagged_cal = {w for (w,) in reg.rows("select week_start::varchar from raw.calendar where holiday_flag = 1 or plan_year_reset = 1")}
+    sold = {w: x for w, x in own.items() if x > 0}  # weeks before launch hold no volume and are no history
+    if abs(change) >= normal_threshold(sold, W, flagged_cal) and abs(gap) >= MATERIAL_GAP and gap * change > 0 and change * brand_change < 0:
+        return {"change": change, "gap": gap, "peers": sorted(peers)}
+    return None
 
 
 def competitor_weeks(W, B, launched: str, exact: bool) -> list[str]:
@@ -155,7 +216,7 @@ def competitor_assumption(reg: Registry, W, B, *, exact: bool) -> str | None:
         return None  # a chosen comparison is read as stated; its own story line says when it predates the launch
     weeks = competitor_weeks(W, B, launched, exact)
     span = f"the week of {weeks[0]}" if len(weeks) == 1 else f"{weeks[0]} to {weeks[-1]}"
-    return f"Metacora's local share: {span}."
+    return f"Metacora's local share: {span}; a gain inside the period is read from its own volume, not its share."
 
 
 COMPETITOR_FLOOR = 5.0  # basket share (points) below which Metacora is not a national story
