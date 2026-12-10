@@ -211,14 +211,17 @@ def export(out: Path = OUT, uri: str | None = None, insights: dict | None = None
 
 PLANTED_EXPERIMENT = "pharmagentics-planted"  # the name eval/harness/planted.py logs to; kept here so the export needs no store access
 DRIVER_KINDS = ("promotion", "supply", "access", "competitor")
-KIND_ORDER = (*DRIVER_KINDS, "data", "null", "trap")
+FIRST_PLANTED_SET = "set1"  # the name eval/harness/store.py gives the first set; a run logged before sets existed has no tag
+KIND_ORDER = (*DRIVER_KINDS, "data", "null", "trap", "overlap")
 
 
 def _planted_kinds(text: str) -> list[dict]:
     """Counts by planted kind from a run's `planted_results.csv`: no event id, territory, size or effect leaves the store.
     `expected` are the events the engine should name (medium and large for a driver kind, every feed fault, none for a
     null or a trap); `right` of those were named; `wrong` events credited a driver that was not planted; `small` sit
-    inside the normal range, where no credit is the correct answer, and `small_credited` of them were credited anyway."""
+    inside the normal range, where no credit is the correct answer, and `small_credited` of them were credited anyway.
+    An `overlap` row (two planted causes per event, core-012 FR-014) also carries `both`, `one` and `none`: the events where both,
+    exactly one or neither planted cause was named. Its `expected` is every overlap event and its `right` equals `both`."""
     lines = [ln.split(",") for ln in text.strip().splitlines()]
     head, rows = lines[0], lines[1:]
     col = {name: i for i, name in enumerate(head)}
@@ -229,6 +232,12 @@ def _planted_kinds(text: str) -> list[dict]:
             continue
         small = [r for r in mine if r[col["level"]] == "small" and kind in DRIVER_KINDS]
         expected = [r for r in mine if r not in small] if kind in DRIVER_KINDS or kind == "data" else []
+        if kind == "overlap":
+            n = lambda outcome: sum(r[col["outcome"]] == outcome for r in mine)  # noqa: E731
+            out.append({"kind": kind, "events": len(mine), "expected": len(mine), "right": n("both"),
+                        "wrong": sum(bool(r[col["wrong"]]) for r in mine), "small": 0, "small_credited": 0,
+                        "credited": sum(bool(r[col["credited"]]) for r in mine), "both": n("both"), "one": n("one"), "none": n("none")})
+            continue
         good = "flagged" if kind == "data" else "right"
         out.append({"kind": kind, "events": len(mine), "expected": len(expected),
                     "right": sum(r[col["outcome"]] == good for r in expected),
@@ -241,7 +250,9 @@ def _planted_kinds(text: str) -> list[dict]:
 def planted_block(stores: list[Path], experiment: str = PLANTED_EXPERIMENT) -> list[dict]:
     """The newest full planted-events run of each system (core-012), as counts by kind. A partial run and a run with a
     run error are left out: neither is a result. The control run (the same questions on the untouched release) keeps its
-    own row. Nothing here names an event."""
+    own row, and so does each planted set (`set`: the run's `planted_set` tag, the first set when a run has none; a later
+    set's system name ends in its set). The run totals `right` and `expected` are single-cause driver events only; overlap
+    events stay in their own `overlap` kind row. Nothing here names an event."""
     found: dict[str, dict] = {}
     for store in stores:
         uri = f"sqlite:///{Path(store).resolve().as_posix()}"
@@ -261,11 +272,12 @@ def planted_block(stores: list[Path], experiment: str = PLANTED_EXPERIMENT) -> l
             found[system] = {
                 "run_id": r.info.run_id[:8], "started": datetime.fromtimestamp(r.info.start_time / 1000, timezone.utc).isoformat(timespec="minutes"),
                 "system": system, "model": p.get("system", system).partition(":")[2] or None, "lane": "briefing",
+                "set": t.get("planted_set", FIRST_PLANTED_SET),
                 "control": t.get("control") == "true", "events": sum(k["events"] for k in kinds), "kinds": kinds,
                 "right": sum(k["right"] for k in drivers), "expected": sum(k["expected"] for k in drivers),
                 "credited": sum(k["credited"] for k in kinds),
             }
-    return sorted(found.values(), key=lambda r: (r["control"], r["system"]))
+    return sorted(found.values(), key=lambda r: (r["set"], r["control"], r["system"]))
 
 
 def add_planted(out: Path = OUT, stores: list[Path] | None = None, experiment: str = PLANTED_EXPERIMENT) -> list[dict]:

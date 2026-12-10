@@ -59,7 +59,8 @@ def main(argv=None) -> int:
     pl = sub.add_parser("planted", help="ask a Briefing engine the planted events' questions on each event's variant database (core-012)")
     pl.add_argument("--system", required=True, choices=["briefing_scripted", "briefing_agent", "briefing_lowcode"])
     pl.add_argument("--brand", default="all", choices=["all", "BXA", "BXC"], help="one brand's events (default all)")
-    pl.add_argument("--kinds", help="comma-separated kinds: promotion,supply,access,competitor,data,null,trap (default all)")
+    pl.add_argument("--kinds", help="comma-separated kinds: promotion,supply,access,competitor,data,null,trap,overlap (default all)")
+    pl.add_argument("--set", dest="planted_set", help="the planted set to ask (default the first set); another set is its own row <system>@planted-<set>")
     pl.add_argument("--limit", type=int, help="the first N events by id (a partial run is its own row, never the full one)")
     pl.add_argument("--model", help="model for the agent system, e.g. anthropic:claude-haiku-5-5")
     pl.add_argument("--control", action="store_true", help="ask the same questions on the untouched release (nothing planted): the base rate of coincidental credits")
@@ -118,7 +119,8 @@ def main(argv=None) -> int:
     if args.cmd == "planted":
         from .harness import planted
         kinds = [k.strip() for k in args.kinds.split(",")] if args.kinds else None
-        planted.run(args.system, brand=args.brand, kinds=kinds, limit=args.limit, model=args.model, control=args.control)
+        planted.run(args.system, brand=args.brand, kinds=kinds, limit=args.limit, model=args.model, control=args.control,
+                    planted_set=args.planted_set)
         return 0
 
     if args.cmd == "heldout-status":

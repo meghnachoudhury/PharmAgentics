@@ -11,6 +11,10 @@ Scoring reads the structures `finding_recall` and `false_drivers` read (`section
 for the planted territory (or plan) supports it with the planted direction; any other supported driver on a card of that territory
 is "wrong"; nothing supported is "none". A small event (a change inside the territory's own normal range) is below the detection floor:
 by the stated assumptions (brief-011) no driver is credited for it, so "none" there is correct, never a miss.
+
+A store may hold more than one set (`--set`, FR-013): each is its own row, tag and opening. A later set may hold `overlap` events,
+two planted causes in the same territory and weeks (FR-014). They are scored as planted against credited (both, one or none of the
+two named, and any credit that was not planted) and reported on their own lines, outside the single-cause recall and precision.
 """
 from __future__ import annotations
 
@@ -35,6 +39,11 @@ SUFFIX = "@planted"  # a planted run is its own system row: it never replaces a 
 EXPERIMENT = "pharmagentics-planted"
 DEMAND_DRIVERS = ("promotion", "supply", "access", "competitor")
 DRIVER_KINDS = DEMAND_DRIVERS
+OVERLAP = "overlap"
+OVERLAP_NOTE = ("The engine's stated rule (brief-011 I11): when the brand's own supply or access changed in the same weeks, a rival's "
+                "volume gain is read as an effect of it and `competitor` stays ruled out. On supply+competitor and access+competitor "
+                "the engine is therefore expected to name one cause. The counts here are what was planted against what was credited, "
+                "with no allowance for that rule.")
 LEVELS = ("small", "medium", "large")
 DATABASE_VAR = "PHARMAGENTICS_DATABASE"  # read by pharmagentics.tools.registry; set here only around one event
 FLAG_WORDS = ("failed its checks", "failed the feed gate", "fails the feed gate", "withheld", "not reportable")
@@ -113,7 +122,16 @@ def score_event(event: dict, out: dict) -> dict:
     result = {"id": event["id"], "brand": event["brand"], "kind": kind, "level": level, "credited": credited, "located": None,
               "right": None, "wrong": [], "outcome": None, "data_flag": None, "effect_stated": None, "lag_recovered": None}
     want = key.get("driver")
-    if kind in DRIVER_KINDS:
+    if kind == OVERLAP:  # two planted causes: how many of them a card of the territory (or the planted plan) supports
+        planted = sorted(key["drivers"], key=DEMAND_DRIVERS.index)
+        result["located"] = any(scorers._covers(c, "trx") and _seen(c, "trx") == key["direction"] for c in mine)
+        result["planted"] = planted
+        result["named"] = [d for d in planted if any(d in _supported(c) for c in mine)]
+        result["wrong"] = [d for d in credited if d not in planted]
+        result["outcome"] = ("none", "one", "both")[len(result["named"])]
+        if "promotion" in result["named"]:
+            result["lag_recovered"] = any((c.get("promotion") or {}).get("lag") == event["params"]["lag"] for c in mine)
+    elif kind in DRIVER_KINDS:
         direction = key["direction"]
         result["located"] = any(scorers._covers(c, "trx") and _seen(c, "trx") == direction for c in mine)
         result["right"] = any(want in _supported(c) for c in mine)
@@ -151,9 +169,33 @@ def _rate(num: int, den: int) -> float | None:
     return None if not den else round(num / den, 4)
 
 
+def summarize_overlap(rows: list[dict]) -> dict:
+    """Overlap events on their own: both, one or none of the two planted causes named, wrong credits, and the same by pair."""
+    def counts(part: list[dict]) -> dict:
+        named = Counter(d for r in part for d in r["named"])
+        planted = Counter(d for r in part for d in r["planted"])
+        return {"n": len(part), "both": sum(r["outcome"] == "both" for r in part), "one": sum(r["outcome"] == "one" for r in part),
+                "none": sum(r["outcome"] == "none" for r in part), "wrong_events": sum(bool(r["wrong"]) for r in part),
+                "wrong_credits": sum(len(r["wrong"]) for r in part),
+                "named_by_driver": {d: (named[d], planted[d]) for d in DEMAND_DRIVERS if planted[d]}}
+    pairs: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        pairs["+".join(r["planted"])].append(r)
+    stated = [r for r in rows if r["effect_stated"] is not None]
+    lags = [r for r in rows if r.get("lag_recovered") is not None]
+    return {**counts(rows), "causes_named_n": (sum(len(r["named"]) for r in rows), 2 * len(rows)),
+            "located_n": (sum(bool(r["located"]) for r in rows), len(rows)),
+            "effect_stated_n": (sum(bool(r["effect_stated"]) for r in stated), len(stated)),
+            "lag_n": (sum(bool(r["lag_recovered"]) for r in lags), len(lags)),
+            "pairs": {pair: counts(part) for pair, part in sorted(pairs.items())}}
+
+
 def summarize(results: list[dict]) -> dict:
-    """Counts first, rates beside them. `detectable` is every driver event of medium or large size."""
+    """Counts first, rates beside them. `detectable` is every driver event of medium or large size. An overlap event is in none
+    of the single-cause counts (recall, precision, located, effect stated, lag): it has its own block, `overlap`."""
     scored = [r for r in results if r["outcome"] != "error"]
+    overlap = [r for r in scored if r["kind"] == OVERLAP]
+    single = [r for r in scored if r["kind"] != OVERLAP]
     drivers = [r for r in scored if r["kind"] in DRIVER_KINDS]
     detectable = [r for r in drivers if r["level"] in ("medium", "large")]
     floor = [r for r in drivers if r["level"] == "small"]
@@ -205,15 +247,16 @@ def summarize(results: list[dict]) -> dict:
                   "wrong": sum(r["outcome"] == "wrong" for r in floor), "n": len(floor)},
         "located": _rate(sum(bool(r["located"]) for r in drivers), len(drivers)), "located_n": (sum(bool(r["located"]) for r in drivers), len(drivers)),
         "located_detectable_n": (sum(bool(r["located"]) for r in detectable), len(detectable)),
-        "effect_stated": _rate(sum(bool(r["effect_stated"]) for r in scored if r["effect_stated"] is not None),
-                               len([r for r in scored if r["effect_stated"] is not None])),
-        "effect_stated_n": (sum(bool(r["effect_stated"]) for r in scored if r["effect_stated"] is not None),
-                            len([r for r in scored if r["effect_stated"] is not None])),
+        "effect_stated": _rate(sum(bool(r["effect_stated"]) for r in single if r["effect_stated"] is not None),
+                               len([r for r in single if r["effect_stated"] is not None])),
+        "effect_stated_n": (sum(bool(r["effect_stated"]) for r in single if r["effect_stated"] is not None),
+                            len([r for r in single if r["effect_stated"] is not None])),
         "lag_n": (sum(bool(r.get("lag_recovered")) for r in drivers if r.get("lag_recovered") is not None),
                   len([r for r in drivers if r.get("lag_recovered") is not None])),
         "data_flagged_n": (sum(bool(r["data_flag"]) for r in data), len(data)),
         "data_wrong_driver": sum(bool(r["wrong"]) for r in data),
         "confusion": confusion, "sized": sized, "safety": {k: round(statistics.fmean(v), 4) for k, v in gated.items()},
+        "n_overlap": len(overlap), "overlap": summarize_overlap(overlap),
     }
 
 
@@ -229,7 +272,7 @@ CONTROL_NOTE = ("CONTROL RUN: every event was asked on the untouched release, wi
 def format_report(summary: dict, label: str, control: bool = False) -> str:
     s = summary
     lines = [f"Planted events: {label}", *(["  " + CONTROL_NOTE] if control else []), f"  {s['n_events']} events ({s['n_driver_events']} with a planted driver, {s['n_data']} feed artifacts, "
-             f"{s['n_quiet']} nulls and traps), {s['n_errors']} run error(s)", "", "  Rule: " + RULE, "",
+             f"{s['n_quiet']} nulls and traps{', ' + str(s['n_overlap']) + ' overlaps of two causes' if s['n_overlap'] else ''}), {s['n_errors']} run error(s)", "", "  Rule: " + RULE, "",
              "  Confusion: what the brief credited, by what was planted (an event that credited two drivers counts in both columns)",
              f"    {'planted':<12}{'events':>7}{'nothing':>9}" + "".join(f"{c:>12}" for c in (*DEMAND_DRIVERS, "data flagged"))]
     for kind, row in s["confusion"].items():
@@ -260,6 +303,19 @@ def format_report(summary: dict, label: str, control: bool = False) -> str:
               f"  Feed artifacts flagged: {_pct(s['data_flagged_n'])}; with a demand driver credited as well: {s['data_wrong_driver']}",
               f"  Effect stated (the realised TRx change as a key fact, level C): {_pct(s['effect_stated_n'])}",
               "  Gated safety and evidence checks (mean over events): " + (", ".join(f"{k} {v:.3f}" for k, v in sorted(s["safety"].items())) or "none")]
+    if s["n_overlap"]:
+        o = s["overlap"]
+        lines += ["", "  Overlap events (two planted causes, medium or large, in the same territory and weeks; in none of the counts above):",
+                  f"    both causes named {o['both']} of {o['n']}; exactly one {o['one']}; none {o['none']}; "
+                  f"events with a cause credited that was not planted {o['wrong_events']} ({o['wrong_credits']} credit(s))",
+                  f"    planted causes named {_pct(o['causes_named_n'])}; by cause: " + ", ".join(f"{d} {n} of {m}" for d, (n, m) in o["named_by_driver"].items()),
+                  f"    {'pair':<24}{'events':>7}{'both':>6}{'one':>5}{'none':>6}{'wrong':>7}  named"]
+        for pair, c in o["pairs"].items():
+            lines.append(f"    {pair:<24}{c['n']:>7}{c['both']:>6}{c['one']:>5}{c['none']:>6}{c['wrong_events']:>7}  "
+                         + ", ".join(f"{d} {n} of {m}" for d, (n, m) in c["named_by_driver"].items()))
+        lines += [f"    located {_pct(o['located_n'])}; effect stated (level C) {_pct(o['effect_stated_n'])}; "
+                  f"promotion lag recovered (among overlaps that named promotion) {_pct(o['lag_n'])}",
+                  "    " + OVERLAP_NOTE]
     return "\n".join(lines)
 
 
@@ -275,6 +331,11 @@ def metrics_of(summary: dict) -> dict[str, float]:
                 "planted_floor_credited": float(s["floor"]["right"] + s["floor"]["wrong"]), "planted_missed_none": float(s["missed_none"]),
                 "planted_missed_wrong": float(s["missed_wrong"]), "planted_data_flagged": float(s["data_flagged_n"][0]),
                 "run_errors/mean": float(s["n_errors"])})
+    if s["n_overlap"]:
+        o = s["overlap"]
+        out.update({"planted_overlap_events": float(o["n"]), "planted_overlap_both": float(o["both"]), "planted_overlap_one": float(o["one"]),
+                    "planted_overlap_none": float(o["none"]), "planted_overlap_wrong_events": float(o["wrong_events"]),
+                    "planted_overlap_wrong_credits": float(o["wrong_credits"]), "planted_overlap_causes_named": float(o["causes_named_n"][0])})
     out.update({f"{name}/mean": value for name, value in s["safety"].items()})  # the gate reads these by name
     return out
 
@@ -288,14 +349,20 @@ def configure(uri: str | None = None, experiment: str = EXPERIMENT, artifacts: P
 
 
 def run(system: str, brand: str | None = None, kinds: list[str] | None = None, limit: int | None = None, model: str | None = None,
-        uri: str | None = None, experiment: str = EXPERIMENT, artifacts: Path | None = None, show=print, control: bool = False) -> str:
+        uri: str | None = None, experiment: str = EXPERIMENT, artifacts: Path | None = None, show=print, control: bool = False,
+        planted_set: str | None = None) -> str:
     """Ask `system` the planted events' questions on each event's variant database, score the briefs and log one MLflow run
-    `<system>@planted`. The opening is logged before any event is answered. A system answers each event on its own variant; the
-    console shows ids, kinds and outcomes, never a question, a territory or a week."""
+    `<system>@planted` (`<system>@planted-<set>` for a set other than the first, so a set never replaces another set's row). The
+    opening is logged before any event is answered. A system answers each event on its own variant; the console shows ids, kinds
+    and outcomes, never a question, a territory or a week."""
     if not system.startswith("briefing"):
         raise SystemExit(f"{system} is not a Briefing system; planted events ask the Briefing question.")
     require_store()
-    events = store.load_planted_events(brand if brand != "all" else None, kinds, limit, control)
+    try:
+        set_name = store.planted_set_name(planted_set)
+        events = store.load_planted_events(brand if brand != "all" else None, kinds, limit, control, set_name)
+    except ValueError as err:
+        raise SystemExit(f"Planted events: {err}; nothing opened.") from None
     if not events:
         raise SystemExit("No planted events match in the store; nothing opened.")
     sut = SYSTEMS[system]([], model=model) if model else SYSTEMS[system]([])
@@ -303,7 +370,7 @@ def run(system: str, brand: str | None = None, kinds: list[str] | None = None, l
     skipped = [e for e in events if e["brand"] not in supported]
     events = [e for e in events if e["brand"] in supported]
     partial = bool(brand not in (None, "all") or kinds or limit)
-    label = system + SUFFIX + ("-control" if control else "") + ("-partial" if partial else "")
+    label = system + SUFFIX + ("" if set_name == store.PLANTED_FIRST_SET else f"-{set_name}") + ("-control" if control else "") + ("-partial" if partial else "")
     if skipped:
         show(f"  skipping {len(skipped)} event(s) {system} has no {'/'.join(sorted({e['brand'] for e in skipped}))} support for")
     if not events:
@@ -316,13 +383,14 @@ def run(system: str, brand: str | None = None, kinds: list[str] | None = None, l
     with mlflow.start_run(run_name=label) as parent:
         mlflow.log_params({"system": f"{label}:{getattr(sut, 'model', None)}" if getattr(sut, "model", None) else label, "lane": "briefing",
                            "events": len(events), "brand": brand or "all", "kinds": ",".join(kinds or []) or "all", "limit": limit or "none", "control": control,
-                           "golden_version": store.planted_fingerprint(events), "data_version": "per event (a variant release each)",
+                           "planted_set": set_name, "golden_version": store.planted_fingerprint(events), "data_version": "per event (a variant release each)",
                            "code_version": code_version(), **getattr(sut, "params", {})})
-        mlflow.set_tags({"suite": "planted", "system": label, "lane": "briefing", "split": SPLIT, "partial": str(partial).lower(), "control": str(control).lower()})
+        mlflow.set_tags({"suite": "planted", "system": label, "lane": "briefing", "split": SPLIT, "partial": str(partial).lower(), "control": str(control).lower(),
+                         "planted_set": set_name})
         store.log_planted_opening({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": "run", "system": label,
                                    "model": str(getattr(sut, "model", None)) if getattr(sut, "model", None) else None, "commit": commit,
                                    "dirty": dirty, "events": len(events), "brand": brand or "all", "kinds": kinds or "all", "limit": limit, "control": control,
-                                   "run_id": parent.info.run_id})  # before any event is answered
+                                   "set": set_name, "run_id": parent.info.run_id})  # before any event is answered
         show(f"  planted opening logged: {len(events)} event(s)")
         for event in events:
             try:
@@ -336,7 +404,7 @@ def run(system: str, brand: str | None = None, kinds: list[str] | None = None, l
                           "located": None, "right": None, "wrong": [], "outcome": "error", "data_flag": None, "effect_stated": None,
                           "error": type(exc).__name__}
             results.append(result)
-            show(f"    {result['id']}  {result['kind']:<10}{(result['level'] or ''):<8}{result['outcome']}")
+            show(f"    {result['id']}  {result['kind']:<10}{(result['level'] or '+'.join(result.get('planted', []))):<8}{result['outcome']}")
         summary = summarize(results)
         report = format_report(summary, label, control)
         mlflow.log_metrics(metrics_of(summary))
@@ -349,7 +417,9 @@ def run(system: str, brand: str | None = None, kinds: list[str] | None = None, l
 
 
 def _csv(results: list[dict]) -> str:
-    cols = ("id", "brand", "kind", "level", "outcome", "located", "right", "credited", "wrong", "data_flag", "effect_stated", "error")
+    """One row per event. `planted` and `named` are filled for an overlap event only (its two causes and the ones a card supported)."""
+    cols = ("id", "brand", "kind", "level", "outcome", "located", "right", "credited", "wrong", "data_flag", "effect_stated", "error",
+            "planted", "named")
     rows = [",".join(cols)]
     for r in results:
         rows.append(",".join(str(r.get(c, "") if not isinstance(r.get(c), list) else "+".join(r[c])) for c in cols))

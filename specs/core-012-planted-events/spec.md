@@ -2,7 +2,7 @@
 
 **Feature branch**: `hc-planted`
 **Created**: 2026-12-09
-**Status**: Draft (first scripted result in `docs/handoffs/2026-12-09-planted-events.md`)
+**Status**: Draft (first scripted result, and the second set of 2026-12-10, in `docs/handoffs/2026-12-09-planted-events.md`)
 **Owners**: Michael (eval pack author). The Forecast lane is untouched.
 **Input**: the hill-climb review of 2026-12-09. The golden cases and the Briefing engines follow the same written rules (the brief-011 assumptions), so "findings found" cannot fail: the cases ask for what the engine was written to find. The data generator and its answer key do not exist in this project, so the project has no independent truth about why a number moved. A planted event supplies one: copy the release, plant one known cause with a known effect, ask the engine what changed, compare with what was planted.
 
@@ -25,6 +25,14 @@ An event smaller than the territory's own normal range sits below the detection 
 
 The events, the variant data and the key live in the answer-key store. The repository holds the procedure only. A default run never reads the store, an opening is logged before any event is answered, and a planted score is never a baseline for a dev or held-out score.
 
+### User Story 4 - A set that built a fix is no longer the test of that fix (Priority: P1)
+
+The first set showed that the competitor check missed a gain that starts with the change, and the fix (brief-011 I11) was built on it. Michael therefore reports a second set, built from a new sealed seed after the fix was frozen, on other territories and weeks where the clean data allows. He picks the set by name; the first set stays as it was.
+
+### User Story 5 - Two causes at once (Priority: P2)
+
+Real changes rarely have one cause. An overlap event plants two causes of medium or large size in the same territory and weeks. Michael reads how often the brief named both, exactly one or neither, and any cause it credited that was not planted, on lines of their own.
+
 ## Requirements
 
 ### Functional Requirements
@@ -40,7 +48,10 @@ The events, the variant data and the key live in the answer-key store. The repos
 - **FR-009**: `gate` refuses a planted run against a dev or held-out run, `rescore` refuses a planted run, and `insights` and `export-telemetry` skip it as a golden-set score.
 - **FR-012**: `export-telemetry --add-planted [--store ...]` sets a `planted` block in the existing snapshot: the newest full run of each system without a run error, and the control, as counts by planted kind (events, expected, right, wrong, small, small credited). No event id, territory, size or effect is exported. The Evaluation page shows the block as "Planted events", beside the golden findings, with counts and the limits of the test (added 2026-12-09 at Michael's request).
 - **FR-010**: `--control` asks the same questions on the untouched release. It measures the base rate of coincidental credits and is the check that a high planted score is not a harness artifact.
-- **FR-011**: No planted event, variant, key or sealed parameter is committed. `eval/tests/test_isolation.py` still passes, and `eval/tests/test_planted.py` runs on a temp store with two fake events and a fake system.
+- **FR-013 (sets, 2026-12-10)**: The store may hold more than one planted set. The first sits in `<store>/planted/`; a later set in `<store>/planted/sets/<name>/` with its own sealed seed, events, variants and untouched release, built by the same injector. A later set never deletes or rewrites an earlier set, its key or its variants. `python -m eval planted ... --set <name>` asks one set; without `--set` it is the first, and nothing about the first set's row or report changes. The set name is on the MLflow run as the tag and the param `planted_set`, and in the row name: `<system>@planted-<name>` for a later set (then `-control`, `-partial`), so a set never replaces another set's row. Every set's openings go to the one log `<store>/planted/openings.log`, each with its `set`. A name that is not a set in the store, or is not a plain name, stops the command before anything is opened. A set that was used to build or tune an engine change is from then on a regression check for that change, not an independent test of it; the handoff says which set is which.
+- **FR-014 (overlap, 2026-12-10)**: Kind `overlap`: exactly two planted causes, each medium or large by its own measure (the plan's normal range for access, the territory's for the others), in the same territory and weeks, all running down. Each cause leaves what a single plant of its kind leaves (calls cut on the lagged weeks, fill rate under 0.90, the plan's formulary rows, the rival's volume up by exactly the units the competitor part took). Every pair of the four demand drivers is planted once per brand. Scoring is what was planted against what was credited: per event the number of planted causes a card of the territory (or the planted plan) supports (2, 1 or 0) and every credited driver that was not planted. The report gives, on lines of their own, the overlap events with both causes named, with exactly one, with none, the events and credits that were wrong, the same by pair, and the planted causes named by cause. Overlap events are in none of the single-cause counts (recall, precision, the confusion table, located, effect stated, lag recovered). The engine's own stated rule is not scored around: by brief-011 I11 a rival's volume gain is read as an effect, and `competitor` stays ruled out, when the brand's own supply or access changed in the same weeks, so on supply+competitor and access+competitor the engine is expected to name one cause; the report states the rule beside the counts and counts those events as "exactly one".
+- **FR-015 (export, 2026-12-10)**: `planted_results.csv` carries two more columns, `planted` and `named`, filled for overlap events. The `planted` block of the telemetry snapshot keeps one row per system and set, each with `set` (the first set when a run has no `planted_set` tag); a kind row for `overlap` also carries `both`, `one` and `none`, with `expected` every overlap event and `right` equal to `both`. The run totals `right` and `expected` stay single-cause driver events only. Every earlier key keeps its meaning. The Evaluation page is not changed by this requirement.
+- **FR-011**: No planted event, variant, key or sealed parameter is committed. `eval/tests/test_isolation.py` still passes, and `eval/tests/test_planted.py` runs on a temp store with two fake events and a fake system, and a second fake set (one overlap event, one null) for FR-013 to FR-015.
 
 ### Out of scope
 
@@ -51,11 +62,14 @@ The events, the variant data and the key live in the answer-key store. The repos
 ## Known limits (stated in the report's write-up)
 
 - The plants follow a simple response model (a lagged, proportional TRx response to the lever). The engine's checks assume a similar model, so a high recall on promotion, supply and access shows the checks do what they say on clean, isolated causes. It does not show the checks hold on messy real causes. The control run and the nulls and traps bound the false-attribution side only.
-- The competitor check reads a rival's share over the 13 weeks before the window; a surge that starts with the change is a definitional blind spot, so a competitor plant that starts with the window is not named. That is a finding about the definition, not a harness fault.
-- 60 events (30 per brand) give wide intervals: one event moves a by-kind rate by a sixth.
+- The competitor check reads a rival's share over the 13 weeks before the window; a surge that starts with the change is a definitional blind spot, so a competitor plant that starts with the window is not named. That is a finding about the definition, not a harness fault. (2026-12-10: brief-011 I11 added a reading of the rival's own volume inside the period, built on the first set. The first set is therefore no longer an independent test of the competitor check; the second set is.)
+- 60 events (30 per brand) give wide intervals: one event moves a by-kind rate by a sixth. The second set has 72 (36 per brand: the same 30 and 6 overlaps); each overlap pair has one event per brand, so a by-pair count is two events.
+- Clean windows after the rival launch are few: competitor events of every set fall in the same short span of weeks, and the second set differs from the first there by territory or start week, not by season. For the same reason a few competitor events of the second set share a week with a first-set event in the same territory; each event record says how far apart it is.
+- An overlap is two independent plants added together. The competitor part of an overlap is an independent rival gain, not patients switching because of the shortage or the formulary move, yet the data cannot tell the two apart, and neither can the engine: its rule reads the gain as an effect. "Exactly one" on those pairs is the rule working as stated, and also a cause that was there and was not named.
 
 ## Success Criteria
 
 - **SC-001**: `python -m eval planted --system briefing_scripted` finishes with no run error, prints the report of FR-007 and logs one opening.
 - **SC-002**: The control run credits no driver more often than the nulls and traps do; if it does, the harness or the injector is investigated before any number is read.
+- **SC-004**: `python -m eval planted --system briefing_scripted --set <name>` and its `--control` finish with no run error on the second set, log their openings with the set's name, and leave the first set's row, key and variants untouched.
 - **SC-003**: `uv run pytest eval/tests/test_planted.py eval/tests/test_isolation.py` passes with no store on the machine.
