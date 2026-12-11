@@ -33,7 +33,7 @@ import {
 import {
   addReportRun, askFollowup, askForecast, forecastContext, createReport, draftReport, listReports, openReport, pinFollowup,
   removeReportRun, restoreReportVersion, reviewReport, submitReport, unpinFollowup, type ReportSummary, type ReportView, type Recipient, type Reviewer, forecastScope, listForecasts, openForecast, reviewForecast, submitForecast,
-  type Cite, type ForecastContext, type ForecastEngine, type ForecastRun, type ForecastScope, type ForecastSummary,
+  type Cite, type NumberFlag, type PlacedNumber, type ForecastContext, type ForecastEngine, type ForecastRun, type ForecastScope, type ForecastSummary,
 } from "./agent/forecastApi"
 
 // The backend implements a scripted WEEKLY BRIEF with role-based views (core-007). The server
@@ -324,28 +324,28 @@ function StepList({progress}: {progress: { tool: string; args: Record<string, un
     {!!tools.length && <li className="text-xs text-muted">{tools.length} investigator tool call{tools.length === 1 ? "" : "s"}</li>}</ol>
 }
 
-type Kpis = { forecast: number; actual: number; miss: number; miss_pct?: number; scope: string }
-function KpiBoxes({k}: {k: Kpis}) {
-  return <InView className="my-2"><dl className="grid grid-cols-3 divide-x divide-rule border-y border-rule">{([["Forecast", k.forecast], ["Actual", k.actual], ["Miss", k.miss]] as const).map(([label, value], i)=><div key={label} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value)} text={formatNumber(value)}/></dd></div>)}</dl>
+type Kpis = { forecast: number; actual: number; miss: number; miss_pct?: number; scope: string; evidence?: Partial<Record<"forecast" | "actual" | "miss", string>> }
+function KpiBoxes({k, open}: {k: Kpis, open?: (evidenceId: string) => void}) {
+  return <InView className="my-2"><dl className="grid grid-cols-3 divide-x divide-rule border-y border-rule">{([["Forecast", k.forecast, "forecast"], ["Actual", k.actual, "actual"], ["Miss", k.miss, "miss"]] as const).map(([label, value, box])=>{ const eid = open && k.evidence?.[box]; return <div key={label} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums">{eid ? <ClaimLink value={formatNumber(value)} evidenceId={eid} onOpen={open!}/> : <RollIn key={formatNumber(value)} text={formatNumber(value)}/>}</dd></div> })}</dl>
     <p className="mt-1.5 text-xs text-muted">{k.scope}{k.miss_pct !== undefined ? ` · ${Math.abs(k.miss_pct).toFixed(1)}% ${k.miss < 0 ? "below" : "above"} forecast` : ""}</p></InView>
 }
 
-function SectionText({text, charts, kpis, passages, citing}: {text: string, charts?: Record<string, ChartSpec>, kpis?: Record<string, Kpis>, passages?: Record<string, { title: string; text: string }>, citing?: ForecastCiting}) {
+function SectionText({text, charts, kpis, passages, marks}: {text: string, charts?: Record<string, ChartSpec>, kpis?: Record<string, Kpis>, passages?: Record<string, { title: string; text: string; numbers?: PlacedNumber[] }>, marks?: NumberMarks}) {
   const out: ReactNode[] = []
   let items: [number, number][] = []  // list items as [start, end) in `text`, so their numbers keep their citations
-  const flush = () => { if (items.length) { out.push(<ul key={`u${out.length}`} className="list-disc space-y-1 pl-5">{items.map(([a,b],i)=><li key={i}>{citedSlice(text, citing, a, b)}</li>)}</ul>); items = [] } }
+  const flush = () => { if (items.length) { out.push(<ul key={`u${out.length}`} className="list-disc space-y-1 pl-5">{items.map(([a,b],i)=><li key={i}>{citedSlice(text, marks, a, b)}</li>)}</ul>); items = [] } }
   let at = 0
   text.split("\n").forEach((line, i) => {
     const start = at
     at += line.length + 1
     // The investigation's own verified passage, inserted by code: shown as a quoted block with its heading.
     const passage = /^\s*\[\[block (F\d+) ([a-z_]+)\]\]\s*$/.exec(line)
-    if (passage) { flush(); const p = passages?.[`${passage[1]} ${passage[2]}`]; if (p) out.push(<div key={`b${i}`} className="border-l-2 border-rule pl-4"><p className="text-xs font-medium uppercase tracking-[0.06em] text-muted">{p.title}</p><SectionText text={p.text}/></div>); return }
+    if (passage) { flush(); const p = passages?.[`${passage[1]} ${passage[2]}`]; if (p) out.push(<div key={`b${i}`} className="border-l-2 border-rule pl-4"><p className="text-xs font-medium uppercase tracking-[0.06em] text-muted">{p.title}</p><SectionText text={p.text} marks={marks && {...marks, numbers: p.numbers}}/></div>); return }
     const boxes = /^\s*\[\[kpis (F\d+)\]\]\s*$/.exec(line)
-    if (boxes) { flush(); const k = kpis?.[boxes[1]]; if (k) out.push(<KpiBoxes key={`k${i}`} k={k}/>); return }
+    if (boxes) { flush(); const k = kpis?.[boxes[1]]; if (k) out.push(<KpiBoxes key={`k${i}`} k={k} open={marks?.open && (id=>marks.open!(id, boxes[1]))}/>); return }
     const marker = /^\s*\[\[chart (F\d+) ([a-z]+)\]\]\s*$/.exec(line)
     if (marker) { flush(); const spec = charts?.[`${marker[1]} ${marker[2]}`]; if (spec) out.push(<ForecastChart key={`c${i}`} spec={spec}/>); return }
-    if (line.startsWith("- ")) items.push([start + 2, start + line.length]); else { flush(); if (line.trim()) out.push(<p key={`p${i}`}>{citedSlice(text, citing, start, start + line.length)}</p>) } })
+    if (line.startsWith("- ")) items.push([start + 2, start + line.length]); else { flush(); if (line.trim()) out.push(<p key={`p${i}`}>{citedSlice(text, marks, start, start + line.length)}</p>) } })
   flush()
   return <div className="mt-2 space-y-3 text-sm leading-relaxed">{out}</div>
 }
@@ -370,6 +370,8 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
   const [note,setNote] = useState("")
   const [sendTo,setSendTo] = useState<Reviewer[] | null>(null)  // null: the suggestion (or, on a resubmission, the same reviewers)
   const [preview,setPreview] = useState(false)
+  const [flags,setFlags] = useState<Record<string, {value: string, note: string}>>({})  // a reviewer's flagged numbers
+  const [source,setSource] = useState<{from: EvidenceSource, id: string} | null>(null)  // the analyst's open evidence
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState<string | null>(null)
   const autoDrafted = useRef<string | null>(null)
@@ -384,6 +386,16 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
   useEffect(()=>{ if (!r || !editable || drafting || !r.stale) return; const key = `${r.version}:${(r.findings ?? []).map(f=>f.id).join(",")}`; if (autoDrafted.current === key) return; autoDrafted.current = key; void act(()=>draftReport(id)) }, [r?.stale, r?.version, drafting, editable])
   if (!r) return <div className="space-y-3"><button className="flex items-center gap-1.5 text-sm text-primaryink hover:underline" onClick={onBack}><Icon name="back" className="h-4 w-4"/>All reports</button>{error ? <Notice tone="error" role="alert">{error}</Notice> : <ListSkeleton/>}</div>
   const sendTo_: Reviewer[] = sendTo ?? (r.review_status === "returned" && r.recipients?.length ? r.recipients.map(x=>x.persona) : r.suggested?.recipients ?? ["BM"])
+  // Numbers (fcst-002 FR-027): the analyst opens each one's evidence and sees the numbers a reviewer flagged on this
+  // version; a reviewer deciding on it picks numbers to flag. A leader's view carries positions only, no evidence.
+  const placed = [...r.sections.flatMap(x=>x.numbers ?? []), ...Object.values(r.blocks ?? {}).flatMap(b=>b.numbers ?? [])]
+  const reviewFlags = (r.recipients ?? []).flatMap(x=>(x.flags ?? []).map(f=>({...f, by: x.label, current: x.flagged_version === r.version})))
+  const openSource = (id: string, fid?: string) => { const t = fid ? r.traces?.[fid] : undefined; if (t) setSource({id, from: {evidence: t.evidence, data_version: t.data_version ?? null,
+    claims: placed.filter(n=>n.finding === fid && n.evidence_id).map(n=>({value: n.value, evidence_id: n.evidence_id!}))}}) }
+  const marks: NumberMarks | undefined = analyst && !preview
+    ? {open: openSource, flagged: Object.fromEntries(reviewFlags.filter(f=>f.current).map(f=>[f.key, `${f.by}${f.note ? `: ${f.note}` : ""}`]))}
+    : !analyst && r.awaits_you ? {pick: {chosen: flags, toggle: n=>setFlags(cur=>{ const next = {...cur}; if (n.key! in next) delete next[n.key!]; else next[n.key!] = {value: n.value, note: ""}; return next })}} : undefined
+  const flagList: NumberFlag[] = Object.entries(flags).map(([key, f])=>({key, value: f.value, note: f.note.trim() || null}))
   const unpin = async (runId: string, fid?: string) => { if (!fid) return; setBusy(true); setError(null); try { await unpinFollowup(runId, fid); setR(await openReport(id)) } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   const reportPane = <div className="min-w-0 space-y-4">
     <article className="pa-panel rounded-xl border border-rule bg-sheet p-6">
@@ -391,11 +403,12 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
       <h2 className="mt-2 text-2xl">{r.title}</h2>
       {!!r.sources.length && <p className="mt-1 text-xs text-muted">From: {r.sources.map(s=>s.scope).join(" · ")}</p>}
       {r.review_note && <Notice tone="warn" title="Review note" className="mt-3">{r.review_note}</Notice>}
+      {analyst && !preview && !!reviewFlags.length && <Notice tone="warn" title="Numbers flagged as wrong" className="mt-3"><ul className="mt-1 space-y-1">{reviewFlags.map(f=><li key={f.by + f.key}><span className="font-mono">{f.value}</span> · {f.by}{f.note ? `: ${f.note}` : ""}{f.current ? "" : " (on an earlier version)"}</li>)}</ul>{reviewFlags.some(f=>f.current) && <p className="mt-1 text-xs">Each flagged number is marked in the report; open it to see the query behind it.</p>}</Notice>}
     </article>
     {drafting && <div role="status" className="rounded-xl border border-rule bg-paper px-5 py-4 text-sm text-ink">{r.job?.step ?? "Drafting"}<span aria-hidden="true"> · {draftSecs} s</span>. Code places every figure, table and chart and checks each paragraph before it appears.{r.model?.startsWith("ollama:") ? " A local model takes a minute or two." : ""}</div>}
     {r.job?.status === "failed" && r.job.message && <Notice tone="error" role="alert">{r.job.message} The last good version is kept.</Notice>}
     {!r.sections.length && !drafting && <p className="text-sm text-muted">No draft yet.</p>}
-    {r.sections.map((sec,i)=><section key={i} className="pa-panel rounded-xl border border-rule bg-sheet p-6">{sec.title && <h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3>}<SectionText text={sec.text} charts={r.charts} kpis={r.kpis} passages={r.blocks}/></section>)}
+    {r.sections.map((sec,i)=><section key={i} className="pa-panel rounded-xl border border-rule bg-sheet p-6">{sec.title && <h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3>}<SectionText text={sec.text} charts={r.charts} kpis={r.kpis} passages={r.blocks} marks={marks && {...marks, numbers: sec.numbers}}/></section>)}
     {editable && <section className={`${PANEL} space-y-3 p-5`}>
       {/* Without a language model (the hosted site, by choice until the design is set) the report is code's draft: say
           how to change it instead of showing a revision box that cannot be used */}
@@ -413,13 +426,22 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
     </section>}
     {!analyst && r.review_status === "pending_review" && !r.awaits_you && <p className="text-sm text-muted">You have decided on this version. {reportReviewLabel(r.review_status, r.recipients)}.</p>}
     {!analyst && r.awaits_you && <section className={`${PANEL} p-5`}>
-      <label className={LABEL}>Review note (needed to return or reject)<textarea value={note} onChange={e=>setNote(e.target.value)} className={`${FIELD} mt-0.5`} rows={3}/></label>
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button disabled={busy || !note.trim()} onClick={()=>void act(()=>reviewReport(id, "rejected", note))} className={BTN2}>Reject</button>
-        <button disabled={busy || !note.trim()} onClick={()=>void act(()=>reviewReport(id, "returned", note))} className={BTN2}>Return</button>
-        <button disabled={busy} onClick={()=>void act(async()=>{ const v = await reviewReport(id, "approved", note); news.markOwn("forecast", v.reviewed_at); return v })} className={BTN}>Approve</button>
+      <p className="text-xs text-muted">{placed.length ? "To flag a number as wrong, click it in the report. The analyst sees each flag on that number, with its source." : ""}</p>
+      {!!flagList.length && <div className="mt-2 space-y-2"><p className="text-sm font-semibold">Flagged numbers ({flagList.length})</p>
+        {Object.entries(flags).map(([key, f])=><div key={key} className="flex flex-col gap-2 rounded-lg border border-rule p-3 sm:flex-row sm:items-center">
+          <span className="w-24 shrink-0 font-mono text-sm">{f.value}</span>
+          <input value={f.note} maxLength={300} onChange={e=>setFlags(cur=>({...cur, [key]: {...cur[key], note: e.target.value}}))} placeholder="Why it looks wrong (optional)" aria-label={`Note on ${f.value}`} className={`${FIELD} flex-1`}/>
+          <button type="button" onClick={()=>setFlags(cur=>{ const next = {...cur}; delete next[key]; return next })} className="text-xs text-muted hover:text-ink">Remove</button>
+        </div>)}</div>}
+      <label className={`${LABEL} mt-3`}>Review note (needed to return or reject)<textarea value={note} onChange={e=>setNote(e.target.value)} className={`${FIELD} mt-0.5`} rows={3}/></label>
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        {!!flagList.length && <span className="text-xs text-muted">Flagged numbers go with a return or a rejection.</span>}
+        <button disabled={busy || !note.trim()} onClick={()=>void act(async()=>{ const v = await reviewReport(id, "rejected", note, flagList); setFlags({}); return v })} className={BTN2}>Reject</button>
+        <button disabled={busy || !note.trim()} onClick={()=>void act(async()=>{ const v = await reviewReport(id, "returned", note, flagList); setFlags({}); return v })} className={BTN2}>Return</button>
+        <button disabled={busy || !!flagList.length} onClick={()=>void act(async()=>{ const v = await reviewReport(id, "approved", note); news.markOwn("forecast", v.reviewed_at); return v })} className={BTN}>Approve</button>
       </div>
     </section>}
+    {source && createPortal(<EvidenceDrawer result={source.from} selectedId={source.id} onClose={()=>setSource(null)}/>, document.body)}
   </div>
   const sourceIds = (r.runs ?? []).map(x=>x.run_id)
   const contentsPane = <aside className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start">
@@ -512,7 +534,7 @@ function ForecastFollowups({run, onAsk, onOpen, onPin, onSource}: {run: Forecast
     <p className="mt-1 text-xs text-muted">Ask about this answer: rerun it elsewhere, drop control territories, explain a decision, show it by week, plot it, or split an unexplained gap. Code computes every number. {run.report.abstained ? "This answer attributes nothing, so it has no report; a rerun on settled weeks can have one." : "The investigation above always goes into this question's report; pin the follow-ups you want in it too."}</p>
     {!!items.length && <ol className="mt-4 space-y-4">{items.map(f=><li key={f.id} className="text-sm">
       <p className="font-medium">{f.question}</p>
-      {f.status === "running" ? <p className="mt-1 text-muted">Working…</p> : <div className="mt-1 rounded-lg bg-paper px-3 py-2">{f.chart && f.op === "chart" ? <ForecastChart spec={f.chart}/> : <><SectionText text={f.answer ?? ""} citing={onSource && f.evidence?.length ? {cites: f.cites, claims: f.claims, onOpen: id=>onSource({claims: f.claims ?? [], evidence: f.evidence ?? [], data_version: run.report.data_version ?? null}, id)} : undefined}/>{f.chart && <div className="mt-2"><ForecastChart spec={f.chart}/></div>}</>}<div className="mt-2 flex flex-wrap gap-4 text-xs">{f.child_run_id && <button type="button" onClick={()=>onOpen(f.child_run_id!)} className="text-primaryink hover:underline">Open the full rerun</button>}
+      {f.status === "running" ? <p className="mt-1 text-muted">Working…</p> : <div className="mt-1 rounded-lg bg-paper px-3 py-2">{f.chart && f.op === "chart" ? <ForecastChart spec={f.chart}/> : <><SectionText text={f.answer ?? ""} marks={onSource && f.evidence?.length ? {numbers: placedFromCites(f.cites, f.claims), open: id=>onSource({claims: f.claims ?? [], evidence: f.evidence ?? [], data_version: run.report.data_version ?? null}, id)} : undefined}/>{f.chart && <div className="mt-2"><ForecastChart spec={f.chart}/></div>}</>}<div className="mt-2 flex flex-wrap gap-4 text-xs">{f.child_run_id && <button type="button" onClick={()=>onOpen(f.child_run_id!)} className="text-primaryink hover:underline">Open the full rerun</button>}
         {onPin && f.status === "done" && f.op && PINNABLE_OPS.has(f.op) && (run.pins?.includes(f.id)
           ? <button type="button" onClick={()=>void onPin(f.id, false)} className="text-primaryink">Pinned to the report · unpin</button>
           : <button type="button" onClick={()=>void onPin(f.id, true)} className="text-muted hover:text-ink">Pin to the report</button>)}</div></div>}
@@ -533,7 +555,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
   // Analyst view: each number opens the query behind it (as in the brief). A leader's run carries no evidence.
   const [source, setSource] = useState<{from: EvidenceSource, id: string} | null>(null)
   const own: EvidenceSource | null = analystView && run.evidence?.length ? {claims: run.claims ?? [], evidence: run.evidence, data_version: report.data_version ?? null} : null
-  const citing = (cites?: Cite[]): ForecastCiting | undefined => own ? {cites, claims: own.claims, onOpen: id=>setSource({from: own, id})} : undefined
+  const citing = (cites?: Cite[]): NumberMarks | undefined => own ? {numbers: placedFromCites(cites, own.claims), open: id=>setSource({from: own, id})} : undefined
   const sourceOf = (ids?: string[]) => own && ids?.[0] && own.evidence.some(e=>e.id === ids[0]) ? ids[0] : null
   const summaryShown = report.summary ? (report.summary.startsWith(report.headline) ? report.summary.slice(report.headline.length).trim() : report.summary) : ""
   const summaryFrom = report.summary ? report.summary.indexOf(summaryShown) : 0
@@ -559,7 +581,7 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
     {!running && !!report.drivers.length && <InView as="section" className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">Drivers</span></h3><ul className="mt-2 divide-y divide-rule">{report.drivers.map(d=>{ const eid = sourceOf(d.evidence_ids); return <li key={(d.label ?? d.driver) + d.impact_trx} className="py-2.5 text-sm"><div className="flex flex-wrap items-baseline justify-between gap-2"><span>{d.label ?? d.driver}</span><span className="tabular-nums text-muted"><span className="text-ink">{eid ? <ClaimLink value={formatNumber(d.impact_trx)} evidenceId={eid} onOpen={id=>setSource({from: own!, id})}/> : <RollIn key={formatNumber(d.impact_trx)} text={formatNumber(d.impact_trx)}/>} TRx</span> · <span className={CONF_TONE[d.confidence] ?? ""}>{d.confidence}</span></span></div>{analystView && !!d.confidence_reasons?.length && <p className="mt-1 text-xs text-muted">{d.confidence_reasons.join("; ")}</p>}</li> })}
       {report.bias_trx !== null && report.bias_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm text-muted"><span>Usual forecast bias</span><span className="tabular-nums"><RollIn key={formatNumber(report.bias_trx)} text={formatNumber(report.bias_trx)}/> TRx</span></li>}
       {report.residual_trx !== null && report.residual_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><span>Unexplained residual</span><span className="tabular-nums"><RollIn key={formatNumber(report.residual_trx)} text={formatNumber(report.residual_trx)}/> TRx</span></li>}</ul></InView>}
-    {!running && report.sections?.map(sec=><section key={sec.id} className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3><SectionText text={sec.text} citing={citing(sec.cites)}/></section>)}
+    {!running && report.sections?.map(sec=><section key={sec.id} className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3><SectionText text={sec.text} marks={citing(sec.cites)}/></section>)}
     {!running && analystView && !!report.decisions?.length && <section className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">How the investigation decided</span></h3><p className="mt-1 text-xs text-muted">Each decision, who made it and why. Reasons are words only: the agent cannot write a number.</p><ol className="mt-3 space-y-2">{report.decisions.map((d,i)=><li key={i} className="text-sm"><span className={`${TAG} mr-2 ${d.by.startsWith("agent") ? "border-edge text-ink" : "border-rule text-muted"}`}>{d.by}</span><span className="font-medium">{d.action.replace(/_/g, " ")}</span> <span className="text-muted">{d.target}</span><p className="mt-0.5 text-muted">{d.reason}</p></li>)}</ol></section>}
     {!running && analystView && !!report.comparisons?.length && <details className="pa-panel rounded-xl border border-rule bg-sheet p-6"><summary className="cursor-pointer text-sm font-semibold">Comparisons run ({report.comparisons.length})</summary><ul className="mt-3 space-y-3 text-xs">{report.comparisons.map(c=><li key={c.id}><p className="font-medium">{c.id} · {c.episode} · {c.method.replace(/_/g, " ")}{c.flags.length ? ` · flags: ${c.flags.join(", ")}` : ""}</p>{!!c.controls.length && <p className="text-muted">Controls: {c.controls.map(labelTerritory).join(", ")}</p>}<p className="text-muted tabular-nums">{Object.entries(c.stats).flatMap(([k,v])=>v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Record<string, unknown>) : [[k,v] as [string, unknown]]).filter(([,v])=>v !== null && v !== undefined && typeof v !== "object").map(([k,v])=>`${k.replace(/_/g, " ")} ${String(v)}`).join(" · ")}</p></li>)}</ul></details>}
     {!running && analystView && !report.abstained && report.verification?.checks && <p className="text-xs text-muted">Verification {report.verification.verdict}: {report.verification.checks.map(c=>`${c.detail} (${c.status})`).join("; ")}.</p>}
@@ -1440,25 +1462,50 @@ function FlowPanel({flow, triage}: {flow: Stage[], triage?: TriageRecord | null}
   </details>
 }
 
-// One number as a link to its source: the same look as the brief's inline citations.
-function ClaimLink({value, evidenceId, onOpen}: {value: string, evidenceId: string, onOpen: (evidenceId: string) => void}) {
-  return <button type="button" onClick={()=>onOpen(evidenceId)} title={`Source ${evidenceId}: open the query behind ${value}`} aria-label={`${value}, evidence ${evidenceId.replace(/^e/, "")}`}
-    className="rounded-sm font-medium underline decoration-primaryink/40 decoration-dotted underline-offset-4 hover:bg-primarybg focus:bg-primarybg">{value}<span className="sr-only"> </span><sup aria-hidden="true" className="pa-fn ml-px select-none font-mono text-[9px] font-normal text-primaryink">{evidenceId.replace(/^e/, "")}</sup></button>
+// One number as a link to its source: the same look as the brief's inline citations. `flag` (a reviewer's note, or
+// "" for a flag without one) marks a number a reviewer called wrong.
+function ClaimLink({value, evidenceId, onOpen, flag}: {value: string, evidenceId: string, onOpen: (evidenceId: string) => void, flag?: string}) {
+  const flagged = flag !== undefined
+  return <button type="button" onClick={()=>onOpen(evidenceId)} title={`${flagged ? `Flagged${flag ? `: ${flag}` : ""}. ` : ""}Source ${evidenceId}: open the query behind ${value}`} aria-label={`${value}, evidence ${evidenceId.replace(/^e/, "")}${flagged ? ", flagged by a reviewer" : ""}`}
+    className={`rounded-sm font-medium underline decoration-dotted underline-offset-4 hover:bg-primarybg focus:bg-primarybg ${flagged ? FLAGGED : "decoration-primaryink/40"}`}>{value}<span className="sr-only"> </span><sup aria-hidden="true" className="pa-fn ml-px select-none font-mono text-[9px] font-normal text-primaryink">{evidenceId.replace(/^e/, "")}</sup></button>
+}
+const FLAGGED = "bg-amber/15 decoration-amber ring-1 ring-amber/60"
+
+// What a Forecast text does with its numbers. `numbers` place each one in the text. The analyst opens a number's
+// evidence (`open`, with the pinned finding it came from on a report); `flagged` marks the numbers a reviewer called
+// wrong (key to note); a reviewer picks numbers to flag (`pick`). No behaviour: plain text.
+type NumberMarks = {
+  numbers?: PlacedNumber[]
+  open?: (evidenceId: string, finding?: string) => void
+  flagged?: Record<string, string>
+  pick?: {chosen: Record<string, unknown>, toggle: (n: PlacedNumber) => void}
+}
+// A run's citations as placed numbers.
+const placedFromCites = (cites?: Cite[], claims?: Claim[]): PlacedNumber[] =>
+  (cites ?? []).flatMap(c => claims?.[c.claim] ? [{start: c.start, end: c.end, value: claims[c.claim].value, evidence_id: claims[c.claim].evidence_id}] : [])
+
+function NumberMark({n, marks}: {n: PlacedNumber, marks: NumberMarks}) {
+  const flag = n.key ? marks.flagged?.[n.key] : undefined
+  if (marks.pick && n.key) {
+    const on = n.key in marks.pick.chosen
+    return <button type="button" aria-pressed={on} onClick={()=>marks.pick!.toggle(n)} title={on ? "Flagged: press to remove the flag" : "Flag this number as wrong"}
+      className={`rounded-sm font-medium underline decoration-dotted underline-offset-4 hover:bg-amber/10 ${on ? FLAGGED : "decoration-muted"}`}>{n.value}</button>
+  }
+  if (marks.open && n.evidence_id) return <ClaimLink value={n.value} evidenceId={n.evidence_id} flag={flag} onOpen={id=>marks.open!(id, n.finding)}/>
+  return flag !== undefined ? <mark title={`Flagged${flag ? `: ${flag}` : ""}`} className={`rounded-sm bg-transparent text-inherit ${FLAGGED}`}>{n.value}</mark> : <>{n.value}</>
 }
 
-// A Forecast text's numbers as links (analyst view): `cites` place each claim in `text`; `from`/`to` render one
-// slice of it (a line or a list item). A span that does not match its claim's value stays plain text.
-type ForecastCiting = {cites?: Cite[], claims?: Claim[], onOpen: (evidenceId: string) => void}
-function citedSlice(text: string, citing: ForecastCiting | undefined, from = 0, to = text.length): ReactNode[] {
-  const plain = text.slice(from, to)
-  if (!citing?.cites?.length || !citing.claims?.length) return [plain]
+// One slice of a text (a line or a list item) with its numbers marked. A number whose place does not hold its value
+// stays plain text.
+function citedSlice(text: string, marks: NumberMarks | undefined, from = 0, to = text.length): ReactNode[] {
+  const numbers = marks && (marks.open || marks.flagged || marks.pick) ? marks.numbers ?? [] : []
+  if (!numbers.length) return [text.slice(from, to)]
   const parts: ReactNode[] = []
   let pos = from
-  ;[...citing.cites].sort((a,b)=>a.start-b.start).forEach((sp, i) => {
-    const claim = citing.claims![sp.claim]
-    if (!claim || sp.start < pos || sp.end > to || text.slice(sp.start, sp.end) !== claim.value) return
-    parts.push(text.slice(pos, sp.start), <ClaimLink key={`${sp.start}-${i}`} value={claim.value} evidenceId={claim.evidence_id} onOpen={citing.onOpen}/>)
-    pos = sp.end
+  ;[...numbers].sort((a,b)=>a.start-b.start).forEach((n, i) => {
+    if (n.start < pos || n.end > to || text.slice(n.start, n.end) !== n.value) return
+    parts.push(text.slice(pos, n.start), <NumberMark key={`${n.start}-${i}`} n={n} marks={marks!}/>)
+    pos = n.end
   })
   parts.push(text.slice(pos, to))
   return parts

@@ -51,10 +51,19 @@ class Submit(BaseModel):
     recipients: list[str] | None = Field(default=None, max_length=2)  # personas (BM, FM); none: the suggestion
 
 
+class Flag(BaseModel):
+    """One number a reviewer marks as wrong: its place in the version (from the view's `numbers`) and why."""
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(max_length=80, pattern=r"^[A-Za-z0-9 _:]+$")
+    value: str = Field(max_length=40)
+    note: str | None = Field(default=None, max_length=300)
+
+
 class Review(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: str = Field(pattern="^(approved|rejected|returned)$")
     note: str | None = Field(default=None, max_length=500)
+    flags: list[Flag] = Field(default_factory=list, max_length=20)
 
 
 # ---- store ------------------------------------------------------------------------------------------------------
@@ -145,14 +154,15 @@ def _finding(fid: str, run_id: str, followup_id: str | None) -> dict:
     if report.get("out_of_scope"):
         raise HTTPException(status_code=409, detail="An out-of-scope answer has nothing to pin.")
     if not followup_id:
-        return engine.finding_from_run(fid, run_id, report)
+        return engine.finding_from_run(fid, run_id, report, trace=run["result"])
     f = next((x for x in run.get("followups", []) if x["id"] == followup_id), None)
     if f is None or f["status"] != "done":
         raise HTTPException(status_code=409, detail="Only a finished follow-up can be pinned.")
     if f["op"] == "rerun" and f.get("child_run_id"):
         child = forecast_store.get(f["child_run_id"])
         finding = engine.finding_from_run(fid, f["child_run_id"], child["result"]["report"],
-                                          title=f"Rerun: {f['question']}" if not re.search(r"\d", f["question"]) else None)
+                                          title=f"Rerun: {f['question']}" if not re.search(r"\d", f["question"]) else None,
+                                          trace=child["result"])
         return {**finding, "kind": "rerun", "question": f["question"],
                 "source": {"run_id": run_id, "followup_id": followup_id, "child_run_id": f["child_run_id"]}}
     if f["op"] == "weekly" and f.get("table"):
@@ -281,6 +291,45 @@ def suggestion(r: dict) -> dict:
     return forecast_review.suggest(reports)
 
 
+def numbered(current: dict, analyst: bool) -> tuple[str, list[dict], dict, dict]:
+    """A version's title, sections, passages and figure boxes, with every placed number (`numbers`: start, end, value
+    and `key`, its place in this version, which a reviewer's flag names). The analyst's numbers also carry the finding
+    and evidence item they came from; a leader's carry no evidence."""
+    engine = _engine()
+    template, findings = current["template"], current["findings"]
+
+    def place(n: dict, key: str, fid: str, eid: str | None) -> dict:
+        out = {"start": n["start"], "end": n["end"], "value": n["value"], "key": key}
+        return {**out, "finding": fid, "evidence_id": eid} if analyst and eid else out
+
+    title, secs = engine.cited_sections(template, findings)
+    for i, sec in enumerate(secs):
+        placed = []
+        for n in sec["numbers"]:
+            fid, fact = n["ref"].split(":")
+            eid = (((findings.get(fid) or {}).get("trace") or {}).get("facts") or {}).get(fact)
+            placed.append(place(n, f"s{i}:{n['start']}", fid, eid))
+        sec["numbers"] = placed
+    blocks = engine.blocks_used(template, findings)
+    for ref, b in blocks.items():
+        fid, bid = ref.split(" ")
+        nums = (((findings.get(fid) or {}).get("trace") or {}).get("blocks") or {}).get(bid) or []
+        b["numbers"] = [place(n, f"{fid} {bid}:{n['start']}", fid, n["evidence_id"]) for n in nums
+                        if b["text"][n["start"]:n["end"]] == n["value"]]
+    kpis = engine.kpis_used(template, findings)
+    if analyst:
+        for fid, k in kpis.items():
+            facts = ((findings.get(fid) or {}).get("trace") or {}).get("facts") or {}
+            k["evidence"] = {box: facts[box] for box in ("forecast", "actual", "miss") if box in facts}
+    return title, secs, blocks, kpis
+
+
+def _flag_keys(current: dict) -> dict[str, str]:
+    """Every number a reviewer may flag in a version: its key and its value."""
+    _, secs, blocks, _ = numbered(current, False)
+    return {n["key"]: n["value"] for x in secs + list(blocks.values()) for n in x["numbers"]}
+
+
 def view(r: dict, analyst: bool, role: rbac.Role | None = None) -> dict:
     """The analyst sees the contents (pinned items), versions and history; a leader sees the current version only."""
     engine = _engine()
@@ -288,17 +337,19 @@ def view(r: dict, analyst: bool, role: rbac.Role | None = None) -> dict:
         findings, signature = collect(r)
         r["findings"], r["stale"] = findings, bool(r["current"]) and signature != r.get("signature")
     current = r["versions"][r["current"] - 1] if r["current"] else None
-    title, secs = (engine.sections(engine.render(current["template"], current["findings"])) if current else (r["title"], []))
+    title, secs, blocks, kpis = numbered(current, analyst) if current else (r["title"], [], {}, {})
     out = {"id": r["id"], "title": title, "review_status": r["review_status"], "review_note": r["review_note"],
            "reviewed_at": r["reviewed_at"], "submitted_at": r["submitted_at"], "version": r["current"],
            "sections": secs, "author": current["author"] if current else None,
            "charts": engine.charts_used(current["template"], current["findings"]) if current else {},
-           "kpis": engine.kpis_used(current["template"], current["findings"]) if current else {},
-           "blocks": engine.blocks_used(current["template"], current["findings"]) if current else {},
+           "kpis": kpis, "blocks": blocks,
            "sources": [{"id": f["id"], "scope": f["scope"]} for f in (current["findings"].values() if current else [])],
            **forecast_review.view(r, role)}
     if not analyst:
         return out
+    # Each pinned finding's evidence, for the drawer a number opens (analyst only; ids are per finding)
+    out["traces"] = {fid: {k: f["trace"][k] for k in ("evidence", "data_version")}
+                     for fid, f in (current["findings"].items() if current else []) if f.get("trace")}
     return {**out, "job": r["job"], "stale": r["stale"], "created_at": r["created_at"], "history": r["history"],
             "suggested": suggestion(r), "model": _model(r), "runs": [{"run_id": x, "question": ((forecast_store.get(x) or {}).get("request") or {}).get("question")}
                                         for x in r["runs"]],
@@ -463,14 +514,22 @@ def routes(Forecast) -> None:
         note = (decision.note or "").strip() or None
         if decision.decision in ("rejected", "returned") and not note:
             raise HTTPException(status_code=422, detail="A rejection or a return needs a note.")
+        if decision.flags and decision.decision == "approved":
+            raise HTTPException(status_code=422, detail="Flagged numbers go with a return or a rejection, not an approval.")
         with _LOCK:
             r = _record(rid, who[0])
             if not forecast_review.addressed_to(role, r):
                 raise HTTPException(status_code=404, detail="No such report.")
+            flags = None
+            if decision.flags:
+                known = _flag_keys(r["versions"][r["current"] - 1]) if r.get("current") else {}
+                if any(known.get(f.key) != f.value for f in decision.flags) or len({f.key for f in decision.flags}) < len(decision.flags):
+                    raise HTTPException(status_code=422, detail="A flagged number is not in this version of the report.")
+                flags = [{"key": f.key, "value": f.value, "note": (f.note or "").strip() or None} for f in decision.flags]
             by = rbac.pseudonym(p.sub)
-            forecast_review.decide(r, role, decision.decision, note, by)
+            forecast_review.decide(r, role, decision.decision, note, by, flags=flags)
             r["history"].append({"at": now(), "by": by, "role": role.label, "action": decision.decision, "note": note})
             put(r)
         store.record_event("forecast_report_reviewed", **_who(p, role), report_id=rid, decision=decision.decision,
-                           outcome=r["review_status"])
+                           outcome=r["review_status"], flags=len(decision.flags))
         return view(r, False, role)

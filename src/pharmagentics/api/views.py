@@ -248,7 +248,7 @@ FORECAST_LEADERSHIP_REPORT = ("headline", "brand", "territory_id", "week", "week
                               "actual_trx", "variance_trx", "variance_pct", "residual_trx", "caveats", "abstained",
                               "question", "intent", "summary", "week_start", "bias_trx", "out_of_scope", "charts_shown")
 # Sections of a question run a leader may read: no data forensics, decision log, comparisons or audit trail.
-FORECAST_LEADERSHIP_SECTIONS = {"summary", "miss", "where", "screen", "attribution", "unknowns", "checks", "assumptions", "gap"}
+FORECAST_LEADERSHIP_SECTIONS = {"summary", "miss", "measured", "where", "screen", "attribution", "unknowns", "checks", "assumptions", "gap"}
 
 
 def forecast_leadership(run: dict) -> dict:

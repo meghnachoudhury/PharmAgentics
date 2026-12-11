@@ -35,8 +35,37 @@ def _fmt(value: float, kind: str) -> str:
 
 # ---- findings ---------------------------------------------------------------------------------------------------
 
-def finding_from_run(fid: str, run_id: str, report: dict, title: str | None = None) -> dict:
-    """A snapshot of one run's report: its numbers as tokens and its words."""
+# Which evidence item each of a run's report facts was read with (the analyst opens it from a report's number)
+_FACT_EVIDENCE = {"forecast": "forecast", "actual": "actual", "miss": "variance", "miss_pct": "variance_pct",
+                  "bias": "bias", "residual": "residual"}
+
+
+def _trace(report: dict, trace: dict | None, blocks: list[dict]) -> dict | None:
+    """A finding's sources: the run's evidence, which evidence item each fact was read with, and where each number
+    sits in each passage. None for a run saved before its answers carried citations."""
+    if not trace or not trace.get("evidence"):
+        for b in blocks:
+            b.pop("cites", None)
+        return None
+    ids = {e["id"] for e in trace["evidence"]}
+    kpi = report.get("kpi_evidence") or {}
+    facts = {k: kpi[src][0] for k, src in _FACT_EVIDENCE.items() if (kpi.get(src) or [None])[0] in ids}
+    for i, d in enumerate(report.get("drivers", []), 1):
+        if (d.get("evidence_ids") or [None])[0] in ids:
+            facts[f"d{i}"] = d["evidence_ids"][0]
+    claims = trace.get("claims") or []
+    numbers = {}
+    for b in blocks:
+        cites = b.pop("cites", None)
+        if cites is not None:
+            numbers[b["id"]] = [{"start": c["start"], "end": c["end"], "value": claims[c["claim"]]["value"],
+                                 "evidence_id": claims[c["claim"]]["evidence_id"]} for c in cites if c["claim"] < len(claims)]
+    return {"evidence": trace["evidence"], "data_version": report.get("data_version"), "facts": facts, "blocks": numbers}
+
+
+def finding_from_run(fid: str, run_id: str, report: dict, title: str | None = None, trace: dict | None = None) -> dict:
+    """A snapshot of one run's report: its numbers as tokens and its words. `trace` (the run's claims and evidence)
+    keeps where each number came from, for the analyst's view of the report."""
     facts: dict[str, dict] = {}
 
     def fact(key: str, value, kind: str, means: str) -> None:
@@ -108,9 +137,17 @@ def finding_from_run(fid: str, run_id: str, report: dict, title: str | None = No
         territories.add(row["territory"])
     charts = report.get("charts") or {}
     # The investigation's own sections, as verified passages; app hints ("Ask about ...") are not report text.
-    blocks = [{"id": x["id"], "title": x["title"], "text": re.sub(r"\s*Ask about [^.]*\.", "", x["text"])}
-              for x in report.get("sections") or [] if x["id"] not in ("summary", "audit") and x.get("text")]
+    blocks = []
+    for x in report.get("sections") or []:
+        if x["id"] in ("summary", "audit") or not x.get("text"):
+            continue
+        text = re.sub(r"\s*Ask about [^.]*\.", "", x["text"])
+        # A passage keeps its numbers' places only when the hint removal left the text as it was
+        blocks.append({"id": x["id"], "title": x["title"], "text": text,
+                       **({"cites": x["cites"]} if text == x["text"] and "cites" in x else {})})
+    sources = _trace(report, trace, blocks)
     return {"id": fid, "kind": "run", "source": {"run_id": run_id}, "title": title or label, "charts": charts,
+            **({"trace": sources} if sources else {}),
             "blocks": blocks, "intent": report.get("intent"),
             "charts_shown": [k for k in report.get("charts_shown") or [] if k in charts],
             "question": report.get("question"), "scope": label,
@@ -225,6 +262,37 @@ def render(template: str, findings: dict[str, dict]) -> str:
     text = TOKEN.sub(lambda m: _fmt(findings[m.group(1)]["facts"][m.group(2)]["value"],
                                     findings[m.group(1)]["facts"][m.group(2)]["fmt"]), template)
     return TABLE.sub(lambda m: _table(findings[m.group(1)]), text)
+
+
+FILL = re.compile(TOKEN.pattern + "|" + TABLE.pattern)
+
+
+def cited_sections(template: str, findings: dict[str, dict]) -> tuple[str, list[dict]]:
+    """`sections(render(template))`, and in each section where every token's value sits: `numbers` of
+    {start, end, value, ref} with ref "F1:miss". Same text as `render`; a number in a table is not placed."""
+    template = re.sub(r"(\{F\d+:[a-z0-9_]*(?:pct|share)\})\s*(?:%|percent\b)", r"\1", template)
+    title, secs = sections(template)
+    for sec in secs:
+        out, numbers, pos, at = [], [], 0, 0
+        for m in FILL.finditer(sec["text"]):
+            out.append(sec["text"][pos:m.start()])
+            at += m.start() - pos
+            if m.group(3):
+                piece = _table(findings[m.group(3)])
+            else:
+                fact = findings[m.group(1)]["facts"][m.group(2)]
+                piece = _fmt(fact["value"], fact["fmt"])
+                numbers.append({"start": at, "end": at + len(piece), "value": piece, "ref": f"{m.group(1)}:{m.group(2)}"})
+            out.append(piece)
+            at += len(piece)
+            pos = m.end()
+        out.append(sec["text"][pos:])
+        text = "".join(out)
+        lead = len(text) - len(text.lstrip())
+        sec["text"] = text.strip()
+        sec["numbers"] = [{**n, "start": n["start"] - lead, "end": n["end"] - lead} for n in numbers
+                          if n["end"] - lead <= len(sec["text"])]
+    return title, secs
 
 
 def sections(rendered: str) -> tuple[str, list[dict]]:
@@ -346,7 +414,8 @@ INTENT_LABEL = {"reliability": "Is the miss real", "screen": "The largest gaps",
                 "unknowns": "What remains unexplained", "next_checks": "What to check next",
                 "assumptions": "Whether forecast assumptions need review", "audit": "Whether the findings reproduce",
                 "communicate": "The explanation in brief"}
-BLOCK_ORDER = ("data", "miss", "screen", "where", "attribution", "confidence", "candidates", "unknowns", "gap", "assumptions",
+# "measured" leads each chapter: the windows and controls come before the findings (FR-026, assumptions first)
+BLOCK_ORDER = ("measured", "data", "miss", "screen", "where", "attribution", "confidence", "candidates", "unknowns", "gap", "assumptions",
                "explain")
 
 

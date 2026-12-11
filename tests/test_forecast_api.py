@@ -206,7 +206,7 @@ def test_a_question_runs_in_the_background_and_leaders_see_no_trace(monkeypatch)
     assert lead["view"] == "leadership" and "progress" not in lead
     for hidden in ("decisions", "comparisons", "candidates", "screen", "sections_all"):
         assert hidden not in lead["report"]
-    assert {s["id"] for s in lead["report"]["sections"]} <= {"summary", "miss", "where", "screen", "attribution", "unknowns", "checks", "assumptions"}
+    assert {s["id"] for s in lead["report"]["sections"]} <= {"summary", "miss", "measured", "where", "screen", "attribution", "unknowns", "checks", "assumptions"}
     assert CLIENT.post("/api/forecast/ask", json={"question": "Top 5 largest gaps"}).status_code == 403
 
 

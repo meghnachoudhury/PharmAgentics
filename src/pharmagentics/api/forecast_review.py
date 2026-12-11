@@ -57,7 +57,7 @@ def start(record: dict, to: list[str], by: str) -> None:
                   reviewed_by=None, reviewed_at=None, review_decision=None, review_note=None)
 
 
-def decide(record: dict, role: rbac.Role, decision: str, note: str | None, by: str) -> None:
+def decide(record: dict, role: rbac.Role, decision: str, note: str | None, by: str, flags: list[dict] | None = None) -> None:
     """One recipient's decision, and what it makes of the whole review."""
     if record.get("review_status") != forecast_store.PENDING:
         raise HTTPException(status_code=409, detail=f"Only a submitted item can be reviewed; this one is "
@@ -66,7 +66,10 @@ def decide(record: dict, role: rbac.Role, decision: str, note: str | None, by: s
         raise HTTPException(status_code=403, detail="This was not sent to you for review.")
     if role.persona in decisions(record):
         raise HTTPException(status_code=409, detail="You have already decided on this version.")
-    record["decisions"] = {**decisions(record), role.persona: {"decision": decision, "by": by, "at": now(), "note": note}}
+    mine = {"decision": decision, "by": by, "at": now(), "note": note}
+    if flags:  # numbers marked as wrong, on the version decided (a report's; a form run has no versions)
+        mine.update(flags=flags, version=record.get("current"))
+    record["decisions"] = {**decisions(record), role.persona: mine}
     record.update(reviewed_by=by, reviewed_at=now())
     if decision in ("rejected", "returned"):
         # The analyst reads why; a return from either leader brings it back, a rejection ends it.
@@ -80,7 +83,8 @@ def view(record: dict, role: rbac.Role | None = None) -> dict:
     """The review fields a screen shows: who it went to and what each decided."""
     d = decisions(record)
     out = {"recipients": [{"persona": p, "label": REVIEWERS[p], "decision": (d.get(p) or {}).get("decision"),
-                           "at": (d.get(p) or {}).get("at"), "note": (d.get(p) or {}).get("note")}
+                           "at": (d.get(p) or {}).get("at"), "note": (d.get(p) or {}).get("note"),
+                           "flags": (d.get(p) or {}).get("flags") or [], "flagged_version": (d.get(p) or {}).get("version")}
                           for p in recipients(record) if p in REVIEWERS]}
     if role is not None:
         out["awaits_you"] = waits_for(role, record)

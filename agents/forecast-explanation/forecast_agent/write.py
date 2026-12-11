@@ -12,22 +12,23 @@ from . import sql as S
 from .engine import OWNER, Case, Comparison, Episode
 
 T = S.TERRITORIES
+# "measured" (fcst-002 FR-026) states every window and control group the answer's numbers read, before the findings.
 ORDER = {
-    "reliability": ["miss", "data", "where"],
-    "screen": ["screen"],
-    "where": ["miss", "data", "where"],
-    "drivers": ["miss", "data", "candidates", "attribution", "confidence", "gap", "checks"],
-    "attribution": ["miss", "data", "attribution", "confidence", "candidates", "unknowns", "gap", "checks"],
-    "unknowns": ["miss", "data", "confidence", "unknowns", "gap", "attribution", "checks"],
-    "next_checks": ["miss", "data", "checks", "attribution", "gap"],
-    "assumptions": ["miss", "data", "assumptions", "attribution", "candidates"],
-    "audit": ["miss", "data", "attribution", "audit"],
-    "communicate": ["summary", "miss", "attribution", "unknowns"],
+    "reliability": ["miss", "data", "measured", "where"],
+    "screen": ["screen", "measured"],
+    "where": ["miss", "data", "measured", "where"],
+    "drivers": ["miss", "data", "measured", "candidates", "attribution", "confidence", "gap", "checks"],
+    "attribution": ["miss", "data", "measured", "attribution", "confidence", "candidates", "unknowns", "gap", "checks"],
+    "unknowns": ["miss", "data", "measured", "confidence", "unknowns", "gap", "attribution", "checks"],
+    "next_checks": ["miss", "data", "measured", "checks", "attribution", "gap"],
+    "assumptions": ["miss", "data", "measured", "assumptions", "attribution", "candidates"],
+    "audit": ["miss", "data", "measured", "attribution", "audit"],
+    "communicate": ["summary", "miss", "measured", "attribution", "unknowns"],
 }
 TITLES = {"miss": "The miss", "data": "Data checks", "where": "Where", "screen": "Largest gaps",
           "candidates": "What was investigated", "attribution": "Attribution", "confidence": "Confidence by driver",
           "unknowns": "What remains unknown", "checks": "What to check next", "assumptions": "Forecast assumptions",
-          "audit": "Audit", "summary": "Summary for leadership", "gap": "Where the unexplained gap sits"}
+          "audit": "Audit", "summary": "Summary for leadership", "measured": "How this was measured", "gap": "Where the unexplained gap sits"}
 FRACTIONS = [(1.0, "all"), (0.75, "three-quarters"), (2 / 3, "two-thirds"), (0.5, "half"), (1 / 3, "one-third"),
              (0.25, "one-quarter"), (0.2, "one-fifth"), (1 / 6, "one-sixth"), (1 / 7, "one-seventh"), (0.125, "one-eighth"),
              (0.1, "one-tenth")]
@@ -198,6 +199,8 @@ class Writer:
 
     def _signal(self, ep: Episode) -> str:
         weeks = [w for w in ep.active if w in self.case.weeks] or ep.active
+        # An episode outside the asked weeks is described over its own weeks, and says so (FR-026)
+        when = "" if all(w in self.case.weeks for w in weeks) else f" over {_span(weeks)}"
         t = ep.territory
         if ep.driver == "promotion":
             a = self.c("lookup_promo", S.context_mean("promo_activity", "rep_calls_aggregated", weeks, t), territory=t)
@@ -205,13 +208,14 @@ class Writer:
             med = f"select median(rep_calls_aggregated) from raw.promo_activity where product_id = '{S.BRAND}' and territory_id = '{t}'"
             mean = S.context_mean("promo_activity", "rep_calls_aggregated", weeks, t)
             lower = self.c("lookup_promo", f"select 100.0 * (1 - ({mean}) / nullif(({med}), 0))", "pct1", territory=t)
-            return f"aggregated rep calls averaged {a} a week against a usual {b}, {lower} lower"
+            return (f"aggregated rep calls averaged {a} a week{when} against a usual {b} (the median week of the "
+                    f"release), {lower} lower")
         if ep.driver == "supply":
             lo = self.c("lookup_inventory", f"select min(inventory_fill_rate) from raw.inventory_weekly where product_id = '{S.BRAND}' and territory_id = '{t}' and week_start in {S.dates(weeks)}", "dec2", territory=t)
             hi = self.c("lookup_inventory", f"select max(inventory_fill_rate) from raw.inventory_weekly where product_id = '{S.BRAND}' and territory_id = '{t}' and week_start in {S.dates(weeks)}", "dec2", territory=t)
             f = f"{lo} to {hi}, averaging " + self.c("lookup_inventory", S.context_mean("inventory_weekly", "inventory_fill_rate", weeks, t), "dec2", territory=t)
             b = self.c("lookup_inventory", S.context_mean("inventory_weekly", "distribution_backorder_rate", weeks, t, 100), "pct1", territory=t)
-            return f"inventory fill ran {f}, with {b} of orders backordered"
+            return f"inventory fill ran {f}{when}, with {b} of orders backordered"
         if ep.driver == "access":
             plan = ep.signal["plan"]
             lives = self.c("lookup_access_events", f"select 100.0 * (select max(covered_lives_weight) from raw.dim_plan where plan_id = '{plan}') / "
@@ -241,6 +245,10 @@ class Writer:
         lines += self._absent({"access", "promotion", "supply", "competitor"} - {e.driver for e in eps})
         return "\n".join(lines)
 
+    def _reference(self) -> list[str]:
+        """The comparison weeks of a territory's driver checks with no episode: the thirteen weeks before the period."""
+        return [shift(self.W[0], -i) for i in range(13, 0, -1)]
+
     def _absent(self, absent: set[str]) -> list[str]:
         """Evidence for the drivers with no episode, so the answer says what contradicts them, not only what supports."""
         if not absent:
@@ -248,7 +256,7 @@ class Writer:
         W, out = self.W, []
         if self.cut != "NATIONAL":
             from pharmagentics.tools import checks as shared
-            ref = [shift(W[0], -i) for i in range(13, 0, -1)]
+            ref = self._reference()
             fn = {"access": shared.check_access, "promotion": shared.check_promotion, "supply": shared.check_supply,
                   "competitor": shared.check_competitor}
             for d in ("access", "promotion", "supply", "competitor"):
@@ -304,19 +312,81 @@ class Writer:
                 "the controls' rate: an association with the episode, not proof of cause.")
         return text + self._recovery(p["episode"], comp)
 
-    def _recovery(self, ep: Episode, comp: Comparison) -> str:
-        """Did the gap close when the episode ended? A check that supports or contradicts the episode."""
+    def _after(self, ep: Episode, comp: Comparison) -> tuple[str, list[str]] | None:
+        """The week after an episode ended and the controls final in it, when that week can be checked."""
         after = shift(ep.active[-1], 1)
         if after > self.case.latest:
-            return ""
+            return None
         bad = {t for (t,) in self.reg.rows(f"select territory_id from {S.FVA} where product_id = '{S.BRAND}' "
                                           f"and actual_is_provisional = 1 and week_start = DATE '{after}'")}
         controls = [c for c in comp.controls if c not in bad]
-        if ep.territory in bad or len(controls) < 4:
+        return None if ep.territory in bad or len(controls) < 4 else (after, controls)
+
+    def _recovery(self, ep: Episode, comp: Comparison) -> str:
+        """Did the gap close when the episode ended? A check that supports or contradicts the episode."""
+        checked = self._after(ep, comp)
+        if checked is None:
             return ""
+        after, controls = checked
         nxt = self.c("compare_exposed_control", S.pct_of_forecast([after], ep.territory), "pct1", territory=ep.territory, week=after)
         ctl = self.c("compare_exposed_control", S.pct_rate([after], controls), "pct1", scope="controls", week=after)
         return f" In the week after it ended ({after}), {name(ep.territory)} missed by {nxt} against {ctl} for the controls."
+
+    def measured(self, parts: list[dict]) -> str:
+        """Every window and control group behind the answer's numbers, with dates (fcst-002 FR-026; the Forecast
+        counterpart of the brief's Assumptions, brief-011 I1): no number reads a week this section or the text
+        around it does not state."""
+        case, lines = self.case, []
+        where = "nationally" if self.cut == "NATIONAL" else f"in {name(self.cut)}"
+        if case.scope.intent == "screen":
+            lines.append(f"- Period: {_span(self.W)}. Each territory's miss beyond its peers is its miss minus what the "
+                         "other territories' miss rate, over the same weeks, predicts for its forecast.")
+        else:
+            lines.append(f"- Period: {_span(self.W)}, {where}. The miss is actual minus forecast, in TRx, against the "
+                         "forecast locked four weeks ahead.")
+        if case.provisional:
+            lines.append(f"- Set aside: {', '.join(case.provisional)}, because an actual in "
+                         f"{'that week' if len(case.provisional) == 1 else 'those weeks'} is still provisional.")
+        compared = [c for c in case.comparisons.values() if c.method == "exposed_vs_control"]
+        for p in parts:
+            if p["driver"] == "bias" and case.launch:
+                last = shift(case.launch, -1)
+                lines.append(f"- Usual forecast bias: the national forecast's miss rate on final actuals over every week "
+                             f"from {case.first} to {last}, before the competitor launch on {case.launch}.")
+        for comp in case.comparisons.values():
+            ep = case.episodes.get(comp.episode)
+            if ep is None or ep.status != "accepted":
+                continue
+            label = _pretty(ep.label)
+            if comp.method == "share_loss":
+                pre = [shift(ep.active[0], -i) for i in range(4, 0, -1)]
+                sw = case.share_window(comp.weeks)
+                wider = (" The share weeks extend the period to four, so one noisy week does not set the share."
+                         if sw != sorted(comp.weeks) else "")
+                lines.append(f"- {label}: the brand's share of the market basket across all eight territories over "
+                             f"{_span(sw)}, against the four weeks before the launch ({pre[0]} to {pre[-1]}).{wider}")
+            else:
+                start = ep.active[0]
+                pre = [w for w in (shift(start, -i) for i in range(8, 0, -1)) if w >= case.first and w not in case.provisional]
+                text = (f"- {label}: {name(ep.territory)} against the control territories ({_names(comp.controls)}) over "
+                        f"{_span(comp.weeks)}.")
+                if pre:
+                    text += (f" The same gap was checked in the weeks before the episode ({pre[0]} to {pre[-1]})" if len(pre) > 1
+                             else f" The same gap was checked in the week before the episode ({pre[0]})")
+                    after = self._after(ep, comp)
+                    text += f" and in the week after it ended ({after[0]})." if after else "."
+                lines.append(text)
+        if self.cut != "NATIONAL" and "candidates" in ORDER.get(case.scope.intent, []):
+            ref = self._reference()
+            lines.append(f"- A driver with no episode in {name(self.cut)} is checked against the "
+                         f"thirteen weeks before the period ({max(ref[0], case.first)} to {ref[-1]}): the comparison weeks.")
+        if compared:
+            dropped = f" and those you asked to drop ({_names(case.dropped)})" if case.dropped else ""
+            lines.append("- Controls: the other territories, without those with an episode of their own in the same "
+                         f"weeks{dropped}. The rules credit no local driver whose territory's miss is within twice the "
+                         "spread across its controls, whose gap was already there before the episode, or that points "
+                         "the wrong way; a model investigation that credits one anyway gives it low confidence.")
+        return "\n".join(lines)
 
     def confidence(self, parts: list[dict]) -> str:
         lines = []
@@ -501,7 +571,7 @@ def compose(case: Case, mode: str, trajectory: dict | None = None, writer_model:
             text = w.gap()
             if not text:
                 continue
-        elif key in ("attribution", "confidence", "unknowns", "summary"):
+        elif key in ("attribution", "confidence", "unknowns", "summary", "measured"):
             text = getattr(w, key)(parts)
         else:
             text = w.where(top=8) if key == "where" and intent == "where" else getattr(w, key)()
@@ -557,6 +627,12 @@ def compose(case: Case, mode: str, trajectory: dict | None = None, writer_model:
     kpi_evidence = {key: [e["id"] for e in reg.evidence if e["query"] == S.fva(col, kpi_weeks, case.cut).strip()]
                     for key, col in (("forecast", "forecast_trx"), ("actual", "actual_trx"), ("variance", "variance_trx"))
                     } if case.weeks else {}
+    if case.weeks:  # the miss as a percent, the usual bias and the residual: what a report's figures are traced to
+        kpi_evidence["variance_pct"] = [e["id"] for e in reg.evidence if e["query"] == S.pct_of_forecast(kpi_weeks, case.cut).strip()]
+        attributed = {e["params"].get("driver"): e["id"] for e in reg.evidence if e["tool"] == "reconcile_attribution"}
+        bias_label = next((p["label"] for p in parts if p["driver"] == "bias"), None)
+        kpi_evidence["bias"] = [attributed[bias_label]] if bias_label in attributed else []
+        kpi_evidence["residual"] = [attributed["residual"]] if "residual" in attributed else []
     residual = None if case.abstained or not case.usable else _whole(w.V - sum(p["value"] for p in parts))
     bias = next((_whole(p["value"]) for p in parts if p["driver"] == "bias"), None)
     if intent == "screen":

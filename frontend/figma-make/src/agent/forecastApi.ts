@@ -84,11 +84,16 @@ export async function forecastDrivers(): Promise<DriverBoard> { const value: unk
 
 // Reports (fcst-002): pinned findings drafted into one reviewed report, sent to one or both leaders (FR-024).
 export type Reviewer = "BM" | "FM"
-export type Recipient = { persona: Reviewer; label: string; decision: "approved" | "returned" | "rejected" | null; at: string | null; note: string | null }
+// A number a reviewer marked as wrong (fcst-002 FR-027): its place in the version reviewed, its value, and why.
+export type NumberFlag = { key: string; value: string; note: string | null }
+export type Recipient = { persona: Reviewer; label: string; decision: "approved" | "returned" | "rejected" | null; at: string | null; note: string | null; flags?: NumberFlag[]; flagged_version?: number | null }
 export type ReviewFields = { recipients?: Recipient[]; awaits_you?: boolean }
-export type ReportSection = { title: string; text: string }
+// A number code placed in a text: where it sits, its key in the version (what a flag names) and, for the analyst only,
+// the pinned finding and evidence item it came from.
+export type PlacedNumber = { start: number; end: number; value: string; key?: string; finding?: string; evidence_id?: string }
+export type ReportSection = { title: string; text: string; numbers?: PlacedNumber[] }
 export type ReportFinding = { id: string; kind: string; title: string; scope: string; question?: string | null; source: { run_id: string; followup_id?: string } }
-export type ReportView = ReviewFields & { suggested?: { recipients: Reviewer[]; reasons: Partial<Record<Reviewer, string>> }; id: string; title: string; review_status: string; review_note: string | null; reviewed_at: string | null; submitted_at: string | null; version: number | null; sections: ReportSection[]; author: string | null; sources: { id: string; scope: string }[]; charts?: Record<string, ChartSpec>; kpis?: Record<string, { forecast: number; actual: number; miss: number; miss_pct?: number; scope: string }>; blocks?: Record<string, { title: string; text: string }>
+export type ReportView = ReviewFields & { suggested?: { recipients: Reviewer[]; reasons: Partial<Record<Reviewer, string>> }; id: string; title: string; review_status: string; review_note: string | null; reviewed_at: string | null; submitted_at: string | null; version: number | null; sections: ReportSection[]; author: string | null; sources: { id: string; scope: string }[]; charts?: Record<string, ChartSpec>; kpis?: Record<string, { forecast: number; actual: number; miss: number; miss_pct?: number; scope: string; evidence?: Partial<Record<"forecast" | "actual" | "miss", string>> }>; blocks?: Record<string, { title: string; text: string; numbers?: PlacedNumber[] }>; traces?: Record<string, { evidence: Evidence[]; data_version?: string | null }>
   job?: { status: "idle" | "drafting" | "failed"; message: string | null; started_at?: string; step?: string }; stale?: boolean; model?: string | null; findings?: ReportFinding[]; runs?: { run_id: string; question: string | null }[]; versions?: { n: number; at: string; author: string; instruction: string | null }[]; history?: { at: string; action: string; note: string | null }[] }
 export type ReportSummary = ReviewFields & { id: string; title: string; review_status: string; created_at: string; reviewed_at?: string | null; findings: number; version: number | null }
 function report(value: unknown): ReportView { object(value); if (typeof value.id !== "string" || !Array.isArray(value.sections)) throw new Error("Report response is incomplete."); return value as unknown as ReportView }
@@ -104,4 +109,4 @@ export async function openReport(id: string, leadership = false): Promise<Report
 export async function draftReport(id: string, instruction?: string): Promise<ReportView> { return report(await api(R(id, "/draft"), post(instruction ? { instruction } : {}))) }
 export async function restoreReportVersion(id: string, n: number): Promise<ReportView> { return report(await api(R(id, `/versions/${n}/restore`), post())) }
 export async function submitReport(id: string, recipients: Reviewer[]): Promise<ReportView> { return report(await api(R(id, "/submit"), post({ recipients }))) }
-export async function reviewReport(id: string, decision: "approved" | "rejected" | "returned", note?: string): Promise<ReportView> { return report(await api(R(id, "/review"), post({ decision, note: note || null }))) }
+export async function reviewReport(id: string, decision: "approved" | "rejected" | "returned", note?: string, flags: NumberFlag[] = []): Promise<ReportView> { return report(await api(R(id, "/review"), post({ decision, note: note || null, flags }))) }
