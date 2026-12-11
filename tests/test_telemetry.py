@@ -132,22 +132,38 @@ def test_usage_endpoint_shows_only_the_signed_in_lanes_and_no_person():
     assert TestClient(app).get("/api/telemetry/usage").status_code == 401
 
 
-@pytest.mark.parametrize("user,code", [("dev-analyst", 200), ("dev-insights", 200), ("dev-forecast-analyst", 200), ("dev-tester", 200),
-                                       ("dev-forecast-manager", 200), ("dev-director", 403), ("dev-marketer", 403), ("dev-norole", 403)])
-def test_the_evaluation_page_is_closed_to_the_briefing_leaders_only(user, code):
-    """Michael, 2026-11-27 (Q17): not the Director or the Marketer; the server refuses, not just the nav. The Forecast
-    lane's access is unchanged (BM keeps the page; Forecast is Alvin and Sienna's)."""
+@pytest.mark.parametrize("user,evaluation_status,drivers_status", [
+    ("dev-analyst", 200, 403),
+    ("dev-insights", 200, 403),
+    ("dev-director", 403, 403),
+    ("dev-marketer", 403, 403),
+    ("dev-forecast-analyst", 200, 200),
+    ("dev-forecast-manager", 200, 200),
+    ("dev-forecast-forecasting", 200, 200),
+    ("dev-tester", 200, 200),
+    ("dev-norole", 403, 403),
+])
+def test_evaluation_access_by_role_and_lane(user, evaluation_status, drivers_status):
     c = signed_in(user)
-    assert c.get("/api/telemetry").status_code == code and c.get("/api/telemetry/usage").status_code == code
-    if user != "dev-norole":
-        assert c.get("/api/me").json()["evaluation"] is (code == 200)
+    assert c.get("/api/telemetry").status_code == evaluation_status
+    assert c.get("/api/telemetry/usage").status_code == evaluation_status
+    assert c.get("/api/me").json()["evaluation"] is (evaluation_status == 200)
+    assert c.get("/api/forecast/drivers").status_code == drivers_status
 
 
-def test_the_tester_keeps_the_page_in_every_view_and_loses_it_never():
+@pytest.mark.parametrize("view,lanes", [
+    ("analyst", {"briefing", "forecast"}),
+    ("insights", {"briefing"}),
+    ("leadership", {"briefing", "forecast"}),
+    ("marketer", {"briefing"}),
+    ("forecasting", {"forecast"}),
+])
+def test_the_tester_keeps_evaluation_for_the_active_workflows(view, lanes):
     c = signed_in("dev-tester")
-    for view in ("analyst", "insights", "leadership", "marketer"):
-        assert c.post("/api/me/view-as", json={"view": view}).json()["evaluation"] is True
-        assert c.get("/api/telemetry").status_code == 200, view
+    assert c.post("/api/me/view-as", json={"view": view}).json()["evaluation"] is True
+    assert c.get("/api/telemetry").status_code == 200
+    assert set(c.get("/api/telemetry/usage").json()["lanes"]) == lanes
+    assert c.get("/api/forecast/drivers").status_code == (200 if "forecast" in lanes else 403)
 
 
 def test_review_outcomes_count_a_brief_once_by_its_latest_decision_and_leave_waiting_ones_out():

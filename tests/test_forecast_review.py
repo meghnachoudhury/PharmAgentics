@@ -132,8 +132,27 @@ def test_unknown_or_malformed_ids_are_not_found():
     assert CLIENT.post("/api/forecast/runs/not-an-id/submit").status_code == 404
 
 
-def test_a_briefing_role_has_no_access_to_forecast_runs():
+def test_a_forecast_viewer_only_sees_approved_runs_as_leadership():
     rid = run()
+    path = f"/api/forecast/runs/{rid}"
     sign_in("dev-analyst")
-    assert CLIENT.get("/api/forecast/runs").status_code == 403
-    assert CLIENT.get(f"/api/forecast/runs/{rid}").status_code == 403
+    assert CLIENT.get("/api/forecast/runs").json()["runs"] == []
+    assert CLIENT.get(path).status_code == 404
+    assert CLIENT.post("/api/forecast/runs", json=NATIONAL).status_code == 403
+    assert CLIENT.post(f"{path}/submit").status_code == 403
+
+    sign_in("dev-forecast-analyst")
+    assert CLIENT.post(f"{path}/submit").status_code == 200
+    sign_in("dev-analyst")
+    assert CLIENT.get("/api/forecast/runs").json()["runs"] == []
+    assert CLIENT.get(path).status_code == 404
+    assert CLIENT.post(f"{path}/review", json={"decision": "approved"}).status_code == 403
+
+    assert decide(rid, "approved").status_code == 200
+    sign_in("dev-analyst")
+    assert [r["forecast_run_id"] for r in CLIENT.get("/api/forecast/runs").json()["runs"]] == [rid]
+    response = CLIENT.get(path)
+    assert response.status_code == 200
+    assert response.json()["view"] == "leadership"
+    assert "stages" not in response.json() and "evidence_ids" not in response.text
+    assert CLIENT.get(path, params={"view": "analyst"}).status_code == 403

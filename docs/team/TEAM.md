@@ -15,9 +15,9 @@ How to use, host, run and deploy the PharmAgentics web app. For the design behin
 | `uat-forecast-analyst` | Commercial Analyst (CA) | Asks Forecast questions, drafts reports, sends each to the Brand Manager, the Forecasting Manager, or both |
 | `uat-forecast-manager` | Brand Manager (BM) | Reviews the Forecast reports sent to them: approves, returns or rejects |
 | `uat-forecast-forecasting` | Forecasting Manager (FM) | Reviews the Forecast reports sent to them: approves, returns or rejects |
-| `uat-tester` | Test view (not a persona) | Both lanes. "View as" in the account menu switches between **Analyst** (P1 and CA), **Insights Manager** (P2), **Leadership** (P3 and BM), **Marketer** (P4) and **Forecasting Manager** (FM), with exactly those roles' rights, so one login sees everything the personas see. For the team and the mentor; its events and feedback are marked `test` |
+| `uat-tester` | Test view | "View as" in the account menu switches between **Analyst** (P1 and CA), **Insights Manager** (P2 and FV), **Leadership** (P3 and BM), **Marketer** (P4 and FV) and **Forecasting Manager** (FM, Forecast only). Its events and feedback are marked `test` |
 
-The seven passwords are shared on purpose (toy project, synthetic data): they are in [`deploy/demo-credentials.env`](../../deploy/demo-credentials.env), and `uv run python deploy/make_env.py` prints them. Never commit `deploy/.env.uat` (it holds the service secrets) or paste those secrets into chat, issues or slides.
+The eight demo passwords are shared on purpose for the synthetic-data app. Find them in [`deploy/demo-credentials.env`](../../deploy/demo-credentials.env) or run `uv run python deploy/make_env.py` to print them. Never commit `deploy/.env.uat` (it holds the service secrets) or paste those secrets into chat, issues or slides.
 
 After the app has been idle, the first sign-in takes 15 to 30 seconds while the sign-in service wakes up. A "Starting the sign-in service" page retries by itself.
 
@@ -107,12 +107,9 @@ Once the GitHub repository variables are set, a merge to `main` deploys the app 
 
 ## Forecast lane
 
-The Forecast section in the app is a placeholder for Alvin and Sienna. To wire in the lane:
-- Add routes in `src/pharmagentics/api/forecast.py`, following the Briefing routes in `app.py`.
-- Replace `ForecastWorkspace` in `frontend/figma-make/src/App.tsx`.
-- Set `lanes.forecast.available` to true in `src/pharmagentics/api/roles.json`.
+Open **Forecast explanation**. The Forecast Commercial Analyst selects a brand, runs investigations, and sends reports for review. The Brand Manager and Forecasting Manager can act on reports addressed to them.
 
-The roles CA (analyst view) and BM (leadership view) already exist.
+The four Briefing logins and the tester's **Insights Manager** and **Marketer** views use Forecast Viewer (FV). Open **Reports** to read approved reports for the account's authorized brands. Investigation and review controls are available to their respective Forecast roles.
 
 ## Feedback: the session rating and the questionnaire
 

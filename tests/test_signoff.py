@@ -315,20 +315,21 @@ def test_leader_payload_is_one_function_per_persona_and_never_carries_evidence()
 
 # --- the test login --------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("view,persona,views_,lanes", [
-    ("analyst", "P1", ["analyst", "leadership"], ["briefing", "forecast"]),
-    ("insights", "P2", ["analyst", "leadership"], ["briefing"]),
-    ("leadership", "P3", ["leadership"], ["briefing", "forecast"]),
-    ("marketer", "P4", ["leadership"], ["briefing"]),
+@pytest.mark.parametrize("view,persona,views_,forecast_persona,forecast_actions", [
+    ("analyst", "P1", ["analyst", "leadership"], "CA", ["run", "read"]),
+    ("insights", "P2", ["analyst", "leadership"], "FV", ["read"]),
+    ("leadership", "P3", ["leadership"], "BM", ["read", "review"]),
+    ("marketer", "P4", ["leadership"], "FV", ["read"]),
 ])
-def test_the_test_login_switches_between_all_four_briefing_personas(view, persona, views_, lanes):
+def test_the_test_login_switches_between_all_four_briefing_personas(view, persona, views_, forecast_persona, forecast_actions):
     c = signed_in("dev-tester")
     me = c.post("/api/me/view-as", json={"view": view}).json()
-    assert me["view_as"] == view and me["tester"] is True and list(me["lanes"]) == lanes
+    assert me["view_as"] == view and me["tester"] is True and set(me["lanes"]) == {"briefing", "forecast"}
     assert me["lanes"]["briefing"]["persona"] == persona and me["lanes"]["briefing"]["views"] == views_
+    forecast = me["lanes"]["forecast"]
+    assert forecast["persona"] == forecast_persona and forecast["actions"] == forecast_actions
     assert c.get("/api/me").json()["view_as"] == view  # kept in the session
-    forecast = c.get("/api/forecast/runs").status_code
-    assert (forecast == 200) == ("forecast" in lanes) and (forecast == 403) == ("forecast" not in lanes)
+    assert c.get("/api/forecast/runs").status_code == 200
 
 
 def test_only_the_test_login_switches_and_only_to_a_known_view():
@@ -336,11 +337,11 @@ def test_only_the_test_login_switches_and_only_to_a_known_view():
     assert signed_in("dev-tester").post("/api/me/view-as", json={"view": "director"}).status_code == 422
 
 
-def test_the_two_new_logins_have_both_brands_and_their_own_roles():
+def test_insights_and_marketer_logins_have_both_brands_and_their_own_roles():
     for user, role, persona in (("dev-insights", "briefing-insights", "P2"), ("dev-marketer", "briefing-marketer", "P4")):
         me = signed_in(user).get("/api/me").json()
         assert me["brand_ids"] == ["BXA", "BXC"] and me["lanes"]["briefing"]["role"] == role and me["lanes"]["briefing"]["persona"] == persona
-        assert list(me["lanes"]) == ["briefing"]
+        assert me["lanes"]["forecast"]["role"] == "forecast-viewer"
 
 
 def test_your_briefings_lists_this_logins_briefs_in_every_state_and_nobody_elses():

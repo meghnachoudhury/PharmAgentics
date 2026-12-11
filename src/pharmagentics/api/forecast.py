@@ -347,7 +347,10 @@ DRIVERS_SNAPSHOT = Path(__file__).with_name("forecast_drivers.json")
 def drivers(response: Response, who=Forecast) -> dict:
     """Driver recovery on the draft probes, per system: the board of hits and misses (exported by `eval drivers`)."""
     _no_store(response)
-    rbac.allow(who[1], "read")
+    p, role = who
+    rbac.allow(role, "read")
+    if "forecast" not in rbac.evaluation_lanes(p):
+        raise HTTPException(status_code=403, detail="Evaluation access is required.")
     if not DRIVERS_SNAPSHOT.is_file():
         return {"labels": "draft", "systems": {}}
     import json
@@ -618,8 +621,7 @@ def _record(run_id: str, p: rbac.Principal) -> dict:
 
 
 def _visible(role: rbac.Role, record: dict) -> bool:
-    """The CA sees every run. A leader sees only what was submitted to them: a form run goes to the Brand Manager
-    (questions are sent through their reports, forecast_review)."""
+    """Apply the review visibility rules to runs. Legacy form runs were sent to the Brand Manager."""
     return forecast_review.addressed_to(role, record)
 
 

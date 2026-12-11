@@ -26,6 +26,7 @@
       {"name": "forecast-analyst", "description": "CA Commercial Analyst: runs Forecast questions and sends reports for review (fcst-002)"},
       {"name": "forecast-manager", "description": "BM Brand Manager: leadership view of Forecast reports sent to them; approves, returns or rejects (fcst-002)"},
       {"name": "forecast-forecasting", "description": "FM Forecasting Manager: leadership view of Forecast reports sent to them; approves, returns or rejects (fcst-002 FR-024)"},
+      {"name": "forecast-viewer", "description": "Read approved Forecast reports"},
       {"name": "brand-bxa", "description": "Account grant for the Cardiovela (BXA) workspace"},
       {"name": "brand-bxc", "description": "Account grant for the Lipidara (BXC) workspace"},
       {"name": "tester", "description": "Test view: switches between the analyst (P1, CA), Insights Manager (P2), leadership (P3, BM), Marketer (P4) and Forecasting Manager (FM) roles; not a persona"}
@@ -81,7 +82,7 @@
       "email": "uat-briefing-analyst@pharmagentics.test",
       "emailVerified": true,
       "credentials": [{"type": "password", "value": "${UAT_PASSWORD_BRIEFING_ANALYST}", "temporary": false}],
-      "realmRoles": ["briefing-analyst", "brand-bxa", "brand-bxc"]
+      "realmRoles": ["briefing-analyst", "forecast-viewer", "brand-bxa", "brand-bxc"]
     },
     {
       "username": "uat-briefing-insights",
@@ -90,7 +91,7 @@
       "email": "uat-briefing-insights@pharmagentics.test",
       "emailVerified": true,
       "credentials": [{"type": "password", "value": "${UAT_PASSWORD_BRIEFING_INSIGHTS}", "temporary": false}],
-      "realmRoles": ["briefing-insights", "brand-bxa", "brand-bxc"]
+      "realmRoles": ["briefing-insights", "forecast-viewer", "brand-bxa", "brand-bxc"]
     },
     {
       "username": "uat-briefing-director",
@@ -99,7 +100,7 @@
       "email": "uat-briefing-director@pharmagentics.test",
       "emailVerified": true,
       "credentials": [{"type": "password", "value": "${UAT_PASSWORD_BRIEFING_DIRECTOR}", "temporary": false}],
-      "realmRoles": ["briefing-director", "brand-bxa", "brand-bxc"]
+      "realmRoles": ["briefing-director", "forecast-viewer", "brand-bxa", "brand-bxc"]
     },
     {
       "username": "uat-briefing-marketer",
@@ -108,7 +109,7 @@
       "email": "uat-briefing-marketer@pharmagentics.test",
       "emailVerified": true,
       "credentials": [{"type": "password", "value": "${UAT_PASSWORD_BRIEFING_MARKETER}", "temporary": false}],
-      "realmRoles": ["briefing-marketer", "brand-bxa", "brand-bxc"]
+      "realmRoles": ["briefing-marketer", "forecast-viewer", "brand-bxa", "brand-bxc"]
     },
     {
       "username": "uat-forecast-analyst",

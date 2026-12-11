@@ -130,9 +130,8 @@ function EvidenceDrawer({result, selectedId, onClose, flagged = [], marking}: {r
   </div>
 }
 
-// The test login switches between the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM), the
-// Marketer (P4) and the Forecasting Manager (FM). P2 and P4 exist in Briefing only and FM in Forecast only, so the other
-// lane drops out in those views.
+// The test login can switch between Analyst (P1, CA), Insights Manager (P2, FV), Leadership (P3, BM),
+// Marketer (P4, FV) and Forecasting Manager (FM). Insights Manager and Marketer see approved Forecast reports.
 // The page reloads after a switch: which app and which Forecast view to show are decided once, from /api/me.
 const VIEW_CHOICES: readonly (readonly [ViewAs, string])[] = [["analyst", "Analyst"], ["insights", "Insights Manager"], ["leadership", "Leadership"], ["marketer", "Marketer"], ["forecasting", "Forecasting Manager"]]
 function ViewAsSwitch({me}: {me: Me}) {
@@ -474,6 +473,8 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
 function ForecastReports({me, onOpenRun, onEditing, onShowing}: {me: Me, onOpenRun: (runId: string) => void, onEditing?: (open: boolean) => void, onShowing?: (key: string | null) => void}) {
   const r = me.lanes.forecast
   const analyst = !!r?.actions.includes("run")
+  const reviewer = !!r?.actions.includes("review")
+  const viewer = !analyst && !reviewer
   const canPreview = analyst && !!r?.views.includes("leadership")
   const [open,setOpen] = useState<string | null>(()=>{ const p = pendingReport; pendingReport = null; return p })
   // Every report, loaded whenever the list is in view; approved ones carry their "New" mark (ApprovedNews).
@@ -508,9 +509,11 @@ function ForecastReports({me, onOpenRun, onEditing, onShowing}: {me: Me, onOpenR
     {all.error && <Notice tone="error" role="alert">{all.error}</Notice>}
     {analyst && <p className="text-sm text-muted">A report starts from a question: investigate it under New explanation, pin the follow-ups you want, then choose Create report. It is drafted from everything pinned and redrafts when the pins change; code checks every number before a reviewer sees it. You send it to the Brand Manager, the Forecasting Manager, or both.</p>}
     {part("Approved", of("approved"), "Nothing approved yet. Reports and questions appear here once every reviewer approves them.", "What leadership sees: reports and questions their reviewers approved.")}
-    {part("Needs you", needs, analyst ? "Nothing needs you. A question you investigate or a report you create stays here until you submit it." : "Nothing is waiting for your review.")}
-    {part(analyst ? "With the reviewers" : "With others", other, analyst ? "Nothing is waiting for approval." : "Nothing is waiting on the analyst or the other reviewer.")}
-    {!!rejected.length && <details className={`${PANEL} p-5`}><summary className="cursor-pointer text-sm font-semibold">Rejected ({rejected.length})</summary>{list(rejected)}</details>}
+    {!viewer && <>
+      {part("Needs you", needs, analyst ? "Nothing needs you. A question you investigate or a report you create stays here until you submit it." : "Nothing is waiting for your review.")}
+      {part(analyst ? "With the reviewers" : "With others", other, analyst ? "Nothing is waiting for approval." : "Nothing is waiting on the analyst or the other reviewer.")}
+      {!!rejected.length && <details className={`${PANEL} p-5`}><summary className="cursor-pointer text-sm font-semibold">Rejected ({rejected.length})</summary>{list(rejected)}</details>}
+    </>}
   </div>
 }
 
@@ -667,6 +670,7 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
   openItem?: ForecastOpen | null, onShowing?: (key: string | null) => void}) {
   const r = me.lanes.forecast
   const analyst = !!r?.actions.includes("run")
+  const reviewer = !!r?.actions.includes("review")
   const canPreview = analyst && !!r?.views.includes("leadership")
   const news = useApprovedNews()
   const [runs,setRuns] = useState<ForecastSummary[]>([])
@@ -758,7 +762,7 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
       <AnswerFeedback lane="forecast" refId={selected.forecast_run_id} view={selected.view} agent={!!selected.report.investigator_mode && !/scripted/i.test(selected.report.investigator_mode)}/>
       {analyst && selected.view === "analyst" && selected.review_status === "pending_review" && <p className="text-sm text-muted"><span className="text-ink">Submitted for Brand Manager approval.</span> It can no longer be edited; the Brand Manager can approve, return or reject it.</p>}
       {analyst && selected.view === "analyst" && section === "workbench" && selected.kind !== "question" && selected.job_status !== "running" && selected.job_status !== "failed" && (selected.review_status === "not_submitted" || selected.review_status === "returned") && <div className="flex justify-end"><button disabled={busy} onClick={()=>void submit()} className={BTN}>Submit to Brand Manager</button></div>}
-      {!analyst && selected.review_status === "pending_review" && <section className={`${PANEL} p-5`}>
+      {reviewer && selected.review_status === "pending_review" && <section className={`${PANEL} p-5`}>
         <label className={LABEL}>Review note (needed to return or reject)<textarea value={note} onChange={e=>setNote(e.target.value)} className={`${FIELD} mt-0.5`} rows={3}/></label>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button disabled={busy || !note.trim()} onClick={()=>void decide("rejected")} className={BTN2}>Reject</button>

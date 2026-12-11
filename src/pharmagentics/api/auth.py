@@ -27,15 +27,15 @@ logger = logging.getLogger(__name__)
 # Miranda the Brand Manager, Farah the Forecasting Manager. The roles tell the stand-ins apart on the sign-in page. Every Briefing login holds both
 # brand grants, as in the realm (core-010; Session 2026-11-27); Forecast logins hold both since Lipidara's forecast series (2026-12-09).
 DEV_USERS = {
-    "dev-analyst": ("Ace", ["briefing-analyst", "brand-bxa", "brand-bxc"]),
-    "dev-insights": ("Marcus", ["briefing-insights", "brand-bxa", "brand-bxc"]),
-    "dev-director": ("Diana", ["briefing-director", "brand-bxa", "brand-bxc"]),
-    "dev-marketer": ("Magdalena", ["briefing-marketer", "brand-bxa", "brand-bxc"]),
+    "dev-analyst": ("Ace", ["briefing-analyst", "forecast-viewer", "brand-bxa", "brand-bxc"]),
+    "dev-insights": ("Marcus", ["briefing-insights", "forecast-viewer", "brand-bxa", "brand-bxc"]),
+    "dev-director": ("Diana", ["briefing-director", "forecast-viewer", "brand-bxa", "brand-bxc"]),
+    "dev-marketer": ("Magdalena", ["briefing-marketer", "forecast-viewer", "brand-bxa", "brand-bxc"]),
     "dev-analyst-no-brands": ("No brands", ["briefing-analyst"]),  # a fixture: the analyst role with no brand grant (tests, "No brand access")
     "dev-forecast-analyst": ("Ace", ["forecast-analyst", "brand-bxa", "brand-bxc"]),
     "dev-forecast-manager": ("Miranda", ["forecast-manager", "brand-bxa", "brand-bxc"]),
     "dev-forecast-forecasting": ("Farah", ["forecast-forecasting", "brand-bxa", "brand-bxc"]),
-    # Like uat-tester in the Keycloak realm: both lanes, switching between the four Briefing personas (and CA, BM in Forecast).
+    # Like uat-tester in the Keycloak realm: four Briefing personas, three Forecast personas, and Forecast Viewer.
     "dev-tester": ("Tester", ["tester", "brand-bxa", "brand-bxc"]),
     "dev-norole": ("No role", []),
 }

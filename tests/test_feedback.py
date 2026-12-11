@@ -88,7 +88,8 @@ def test_pulse_is_stored_without_any_personal_detail(tmp_path):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     (doc,) = stored(tmp_path, "feedback/pulse")
     assert doc["rating"] == "bad" and doc["comment"] == "Slow after I clicked approve." and doc["where"] == "briefing"
-    assert doc["user"] == rbac.pseudonym("dev-analyst") and doc["personas"] == ["P1"] and doc["roles"] == ["briefing-analyst"]
+    assert doc["user"] == rbac.pseudonym("dev-analyst") and doc["personas"] == ["P1"]
+    assert doc["roles"] == ["briefing-analyst", "forecast-viewer"]
     text = json.dumps(doc)
     assert "dev-analyst" not in text and auth.DEV_USERS["dev-analyst"][0] not in text  # no sign-in name, no display name
 
