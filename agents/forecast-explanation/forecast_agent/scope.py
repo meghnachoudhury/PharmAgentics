@@ -101,6 +101,21 @@ def confident(question: str, scope: "Scope") -> bool:
     return intent_match(question) is not None
 
 
+_QUARTER = re.compile(r"\bQ([1-4])\s*(?:of\s+)?(\d{4})\b", re.I)
+
+
+def _quarter(question: str) -> list[str] | None:
+    """"Q2 2026": the weeks whose Monday falls in that quarter (April to June)."""
+    m = _QUARTER.search(question)
+    if not m:
+        return None
+    q, year = int(m.group(1)), int(m.group(2))
+    start = date(year, 3 * q - 2, 1)
+    end = date(year + (q == 4), (3 * q) % 12 + 1, 1) - timedelta(days=1)
+    start += timedelta(days=(7 - start.weekday()) % 7)
+    return mondays(iso(start), iso(end - timedelta(days=end.weekday())))
+
+
 def _relative(question: str, first: str, latest: str) -> list[str] | None:
     m = _RELATIVE.search(question)
     if not m:
@@ -121,7 +136,12 @@ def parse_scope(question: str, first: str, latest: str, territory: str | None = 
     text = written_dates_to_iso(question)  # dates as the app prints them (UAT review 2026-11-27, C-6)
     if weeks is None:
         rel = _relative(text, first, latest)
-        if rel is not None:
+        if rel is None and (qw := _quarter(text)) is not None:
+            weeks = [w for w in qw if first <= w <= latest]
+            notes.append(f"Read as weeks {qw[0]} to {qw[-1]}, the quarter named.")
+            if len(weeks) != len(qw):
+                notes.append(f"Only weeks inside the release ({first} to {latest}) are used.")
+        elif rel is not None:
             weeks = rel
             notes.append(f"Read as weeks {rel[0]} to {rel[-1]}, counting back from the latest closed week.")
         else:

@@ -91,3 +91,20 @@ def test_asked_with_no_period_and_no_confirmed_scope_nothing_is_investigated():
 def test_weeks_confirmed_on_the_scope_card_run_as_usual():
     out = answer(NO_PERIOD_Q, weeks=["2026-06-01", "2026-06-08"])
     assert not out.get("abstained") and out["claims"]
+
+
+@pytest.mark.parametrize("question,first,last", [
+    ("How confident are we about the miss in Q2 2026, and what is unexplained?", "2026-04-06", "2026-06-29"),
+    ("Where was the miss in Q4 2025?", "2025-10-06", "2025-12-29"),
+    ("Drivers in Q3 of 2026", "2026-07-06", "2026-09-28"),
+])
+def test_the_rules_read_a_quarter_instead_of_asking_or_guessing(question, first, last):
+    from forecast_agent.scope import parse_scope as parse
+
+    sc = parse(question, FIRST, LATEST)
+    assert not sc.needs_period and sc.weeks[0] == first and sc.weeks[-1] == last and len(sc.weeks) == 13
+
+
+def test_the_ask_back_report_has_the_fields_of_any_abstained_report():
+    report = answer(NO_PERIOD_Q)["report"]
+    assert report["usable_weeks"] == [] and report["sections"] == [] and report["abstained"]

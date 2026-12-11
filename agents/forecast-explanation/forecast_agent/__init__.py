@@ -98,7 +98,8 @@ def _answer(question, model, db, territory, weeks, on_step, drop_controls, inten
                     "territories that had no episode of their own in those weeks.")
             return {"system": "forecast_agent" if model else "forecast_rules", "answer": text, "claims": [], "evidence": [],
                     "abstained": True, "trajectory": {"scope_read_by": read_by, "clarify": "period", "cards": []},
-                    "report": {"out_of_scope": text, "needs_period": True, "scope": scope.card(),
+                    "report": {"out_of_scope": text, "needs_period": True, "scope": scope.card(), "usable_weeks": [],
+                               "sections": [], "abstained": True,
                                "question": scope.question, "intent": scope.intent, "brand_id": S.BRAND}}
         steps("Checking the data and investigating")
         case = Case(reg, scope, drop_controls)
