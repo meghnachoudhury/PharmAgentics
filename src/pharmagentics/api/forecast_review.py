@@ -29,9 +29,11 @@ def decisions(record: dict) -> dict[str, dict]:
 
 
 def addressed_to(role: rbac.Role, record: dict) -> bool:
-    """Whether a leader may see this record: it was sent to them. The analyst (who runs) sees every record."""
+    """Analysts see every record, viewers see approved records, and reviewers see records sent to them."""
     if "run" in role.actions:
         return True
+    if role.name == "forecast-viewer":
+        return record.get("review_status") == forecast_store.APPROVED
     return record.get("review_status") != forecast_store.NOT_SUBMITTED and role.persona in recipients(record)
 
 

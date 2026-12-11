@@ -22,7 +22,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import brand_access, forecast_store, rbac, signoff, store, views
+from . import brand_access, forecast_review, forecast_store, rbac, signoff, store, views
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/feedback", tags=["feedback"])
@@ -225,8 +225,9 @@ def _browser(request: Request, response: Response) -> str:
 
 def _who(p: rbac.Principal, roles: list[rbac.Role], browser: str | None = None) -> dict:
     user = rbac.pseudonym(p.sub)
+    # Feedback cohorts group business personas while role metadata includes all effective roles.
     return {"user": user, **({"respondent": f"{user}-{browser}"} if browser else {}), "roles": [r.name for r in roles],
-            "personas": [r.persona for r in roles], **p.tag()}
+            "personas": [r.persona for r in roles if r.name != "forecast-viewer"], **p.tag()}
 
 
 def _survey_key(user: str, browser: str) -> str:
@@ -382,7 +383,7 @@ def _answer(p: rbac.Principal, lane: str, ref: str, view: str) -> dict:
                 "shown": views.executive_summary(shown, r.get("sections")) if view == "leadership" else shown}
     brand_access.require_forecast(p)
     record = forecast_store.get(ref)
-    if record is None or not brand_access.can_read(p, record) or ("run" not in role.actions and record["review_status"] == forecast_store.NOT_SUBMITTED):
+    if record is None or not brand_access.can_read(p, record) or not forecast_review.addressed_to(role, record):
         raise HTTPException(status_code=404, detail="No such Forecast run.")
     report, narrative = record["result"]["report"], record.get("narrative") or {}
     if view == "leadership":
@@ -459,11 +460,11 @@ def _role_order(key: str) -> tuple[int, int, str]:
 
 
 def role_label(doc: dict) -> str:
-    """The role names a person sees ("Commercial Analyst"), not the persona codes; a login holding two roles of the
-    same name shows it once."""
+    """Prefer business role labels and show each label once."""
     known = rbac.roles()
-    labels = [known[n].label for n in doc.get("roles") or [] if n in known]
-    label = " / ".join(dict.fromkeys(labels)) or "Unknown role"
+    roles = [n for n in doc.get("roles") or [] if n in known]
+    business_roles = [n for n in roles if n != "forecast-viewer"]
+    label = " / ".join(dict.fromkeys(known[n].label for n in (business_roles or roles))) or "Unknown role"
     return f"{label} (shared tester login)" if doc.get("test") else label
 
 

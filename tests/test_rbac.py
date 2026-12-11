@@ -87,8 +87,26 @@ def test_health_is_open_and_holds_no_data():
 
 def test_me_returns_only_own_role_and_views():
     body = signed_in("dev-director").get("/api/me").json()
-    assert body["lanes"] == {"briefing": {"role": "briefing-director", "persona": "P3", "label": "Brand Director",
-                                          "views": ["leadership"], "actions": ["read"], "available": True}}
+    assert body["lanes"] == {
+        "briefing": {"role": "briefing-director", "persona": "P3", "label": "Brand Director",
+                     "views": ["leadership"], "actions": ["read"], "available": True},
+        "forecast": {"role": "forecast-viewer", "persona": "FV", "label": "Forecast Viewer",
+                     "views": ["leadership"], "actions": ["read"], "available": True},
+    }
+
+
+@pytest.mark.parametrize("username", ["dev-analyst", "dev-insights", "dev-director", "dev-marketer"])
+def test_briefing_logins_have_read_only_forecast_access(username):
+    client = signed_in(username)
+    lanes = client.get("/api/me").json()["lanes"]
+    assert set(lanes) == {"briefing", "forecast"}
+    forecast = lanes["forecast"]
+    assert forecast["available"] is True and forecast["role"] == "forecast-viewer"
+    assert forecast["views"] == ["leadership"] and forecast["actions"] == ["read"]
+    assert client.get("/api/forecast/reports").status_code == 200
+    assert client.get("/api/forecast/context").status_code == 403
+    assert client.get("/api/forecast/cases").status_code == 403
+    assert client.post("/api/forecast/ask", json={"question": "Why did we miss forecast?"}).status_code == 403
 
 
 def test_user_without_a_role_sees_no_data():
@@ -345,4 +363,4 @@ def test_forecast_status_reports_the_enabled_role():
     assert TestClient(app).get("/api/forecast/status").status_code == 401
     body = signed_in("dev-forecast-manager").get("/api/forecast/status").json()
     assert body["available"] is True and body["persona"] == "BM" and body["views"] == ["leadership"]
-    assert signed_in("dev-analyst").get("/api/forecast/status").json()["role"] is None
+    assert signed_in("dev-analyst").get("/api/forecast/status").json()["role"] == "forecast-viewer"

@@ -125,10 +125,18 @@ def require_forecast(request: Request) -> tuple[Principal, Role]:
     return p, role
 
 
+def evaluation_lanes(p: Principal) -> set[str]:
+    """The effective lanes whose Evaluation data this account may see."""
+    return {
+        r.lane
+        for r in p.lanes
+        if r.name != "forecast-viewer" and (p.is_tester or r.lane == "forecast" or "evaluation" in r.actions)
+    }
+
+
 def can_evaluate(p: Principal) -> bool:
-    """The Evaluation page: P1, P2 (the `evaluation` action), the test login, and every Forecast role as before v2 (CA,
-    BM: their roles and actions are Alvin and Sienna's and stay unchanged). Not P3 or P4."""
-    return p.is_tester or any(r.lane == "forecast" or "evaluation" in r.actions for r in p.lanes)
+    """Evaluation is available to the tester, P1, P2 and the Forecast business personas."""
+    return p.is_tester or bool(evaluation_lanes(p))
 
 
 def allow(role: Role, action: str) -> None:

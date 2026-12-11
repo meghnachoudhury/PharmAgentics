@@ -12,7 +12,7 @@ The Briefing UI on `feature/ui-integration` (Meghna) calls a development-only HT
 
 The work goes from the inside out: first who may see what (roles and views, enforced by the server), then sign-in, then the hosted UAT app, then automatic deployment from `main`, then UAT tracking, then agent snapshots.
 
-Each lane gets one analyst role and one leader role, so the two views can be told apart:
+The original UAT scope assigned one analyst and one leader in each lane:
 
 | Lane | Analyst view | Leadership view (executive summary only) |
 | :- | :- | :- |
@@ -21,7 +21,7 @@ Each lane gets one analyst role and one leader role, so the two views can be tol
 
 Since 2026-12-10 the Forecast lane also has the Forecasting Manager (FM, `forecast-forecasting`), a second leader beside BM; see fcst-002 FR-024.
 
-P2 (Insights Manager), P4 (Marketer) and FM (Forecasting Manager) get no role.
+Briefing subsequently added the Insights Manager (P2) and Marketer (P4) roles. The proposed `forecast-viewer` permission gives Briefing accounts the Forecast leadership view of approved reports. See FR-007a.
 
 ## Clarifications
 
@@ -103,7 +103,7 @@ A UAT participant opens the app, signs in and lands on the view their role allow
 1. **Given** an invited Brand Director, **When** they sign in, **Then** they land on the leadership view and no analyst control is offered.
 2. **Given** a visitor with no account, **When** they open the app or call the server, **Then** they reach only the sign-in page, and every data request is refused.
 3. **Given** a signed-in user, **When** the app asks the server who they are, **Then** the server answers with their role and allowed views, never with another user's details.
-4. **Given** a user with no role (for example a P2, P4 or FM account created by mistake), **When** they sign in, **Then** they see a "no access" message and no data.
+4. **Given** a user with no recognized role, **When** they sign in, **Then** they see a "no access" message and no data.
 
 ---
 
@@ -205,13 +205,14 @@ The Forecast lane's roles are defined now so that the Forecast view can plug in 
 
 **Roles and views**
 
-- **FR-001**: The system MUST define exactly these roles: Briefing Commercial Analyst (P1), Briefing Brand Director (P3), Forecast Commercial Analyst (CA), Forecast Brand Manager (BM). P2, P4 and FM MUST have no role. The role-to-permission map MUST live in one versioned file in the repository.
+- **FR-001**: The role-to-permission map MUST live in one versioned file in the repository. The server MUST resolve each account’s effective roles by lane from the map.
 - **FR-002**: The system MUST offer two views per lane: the analyst view (answer, claims, evidence items, trace) and the leadership view (executive summary only).
 - **FR-003**: The server MUST decide the view from the authenticated role, and MUST remove evidence items, query text and trace data from every leadership response before it leaves the server.
 - **FR-004**: Analyst roles MAY request the leadership view of a run. Leadership roles MUST be refused the analyst view.
 - **FR-005**: Every number in an executive summary MUST be a claim of the same run, filled by code (shared Principle I). A language model MUST NOT produce or rewrite it.
 - **FR-006**: An executive summary MUST keep every abstention, "not reportable" notice and partial-coverage label of the full answer (shared Principle V).
-- **FR-007**: A role MUST NOT read the other lane's data. Forecast roles MUST see no data until the Forecast lane exposes its endpoint (Forecast lane; Alvin and Sienna confirm).
+- **FR-007**: The server MUST check the account's effective role for the requested lane and the account's grant for the record's brand (core-010).
+- **FR-007a** (proposed, 2026-12-11): The Briefing logins and the tester’s Insights Manager and Marketer views MUST receive `forecast-viewer`. The role MUST allow leadership views of approved Forecast reports and runs for authorized brands. Forecast feedback MUST apply the same visibility checks as opening a run. Investigation, editing, submission, review decisions, and Forecast Evaluation require their own permissions. The existing Forecast review flow is defined in fcst-002 FR-024. Michael, Alvin, and Sienna review the approved-only policy before merge.
 - **FR-008**: The server MUST answer "who am I" with the signed-in user's role and allowed views, so the frontend shows only allowed controls.
 
 **Approval**
@@ -224,7 +225,7 @@ The Forecast lane's roles are defined now so that the Forecast view can plug in 
 - **FR-011**: Every page and data request MUST require a signed-in user, except the sign-in page and a health check that returns no data.
 - **FR-012**: Only accounts created by an owner MAY sign in. Self-registration MUST be off.
 - **FR-013**: Accounts, roles and sign-in settings MUST be reloaded from versioned configuration at every start of the sign-in service. Passwords and client secrets MUST come from a secret store, never from the repository.
-- **FR-014**: A user with no role, or a role not listed in FR-001, MUST see no data.
+- **FR-014**: A user with no role recognized by the role-to-permission map (FR-001) MUST see no data.
 - **FR-015**: The sign-in service MUST be the free open-source edition of Keycloak, with no paid subscription or paid add-on.
 - **FR-015a** (2026-11-23): Signing out MUST end the app session even when the sign-in service has restarted since sign-in (it keeps no database and makes new signing keys at each start, so the sign-out request carries no ID token hint) and MUST end on a page that offers a fresh sign-in. A sign-in that cannot complete (a stale or doubled sign-in page, an expired code) MUST clear the session and offer to sign in again, never a server error. The UI page MUST be revalidated on every load, so a deploy is seen at once.
 

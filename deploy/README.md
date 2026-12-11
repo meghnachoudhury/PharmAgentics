@@ -11,6 +11,7 @@ One app image (Meghna's UI and the Briefing API on one origin, scripted engine o
 | `forecast-analyst` | CA Commercial Analyst | Asks Forecast questions, pins findings, drafts reports and sends each to the Brand Manager, the Forecasting Manager, or both |
 | `forecast-manager` | BM Brand Manager | Leadership view of the Forecast reports sent to them; approves, returns or rejects (fcst-002 FR-024) |
 | `forecast-forecasting` | FM Forecasting Manager | Leadership view of the Forecast reports sent to them; approves, returns or rejects (fcst-002 FR-024) |
+| `forecast-viewer` | Granted to P1 through P4 | Leadership view of approved Forecast reports for authorized brands |
 
 The role-to-permission map is [`src/pharmagentics/api/roles.json`](../src/pharmagentics/api/roles.json); the realm (roles, client, UAT accounts) is [`keycloak/realm-pharmagentics.json`](keycloak/realm-pharmagentics.json), with every password and secret as a `${PLACEHOLDER}`.
 
@@ -21,7 +22,7 @@ uv run python deploy/make_env.py     # once: random service secrets + tracked de
 docker compose up --build            # Keycloak on :8081, app on :8080
 ```
 
-Open http://localhost:8080 and sign in with one of the seven shared logins below. Their passwords are in [`demo-credentials.env`](demo-credentials.env), which is tracked on purpose (toy project, synthetic data); `make_env.py` copies them into `.env.uat` and prints them, replacing any older local values. `.env.uat` remains git-ignored because it also holds local service secrets. Keycloak's admin console is not used: accounts and roles are configuration, reloaded at every start.
+Open http://localhost:8080 and sign in with one of the eight shared logins below. Their passwords are in [`demo-credentials.env`](demo-credentials.env), which is tracked on purpose (toy project, synthetic data); `make_env.py` copies them into `.env.uat` and prints them, replacing any older local values. `.env.uat` remains git-ignored because it also holds local service secrets. Keycloak's admin console is not used: accounts and roles are configuration, reloaded at every start.
 
 | Sign-in account | Role(s) | Password line in `demo-credentials.env` |
 | :- | :- | :- |
@@ -32,7 +33,7 @@ Open http://localhost:8080 and sign in with one of the seven shared logins below
 | `uat-forecast-analyst` | Commercial Analyst (CA) | `UAT_PASSWORD_FORECAST_ANALYST` |
 | `uat-forecast-manager` | Brand Manager (BM) | `UAT_PASSWORD_FORECAST_MANAGER` |
 | `uat-forecast-forecasting` | Forecasting Manager (FM) | `UAT_PASSWORD_FORECAST_FORECASTING` |
-| `uat-tester` | Test view: realm role `tester`. Switches ("View as") between the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM), the Marketer (P4) and the Forecasting Manager (FM); Forecast drops out in the P2 and P4 views and Briefing in the FM view; `dev-tester` in development | `UAT_PASSWORD_TESTER` |
+| `uat-tester` | Test view with realm role `tester` and development login `dev-tester`. "View as" switches between Analyst (P1, CA), Insights Manager (P2, FV), Leadership (P3, BM), Marketer (P4, FV) and Forecasting Manager (FM, Forecast only) | `UAT_PASSWORD_TESTER` |
 
 Brand grants (core-010): the four Briefing logins and `uat-tester` hold `brand-bxa` and `brand-bxc`; the three Forecast logins hold both too (Lipidara has a forecast series since 2026-12-09). The dev stand-ins mirror this: `dev-analyst`, `dev-insights`, `dev-director`, `dev-marketer`, `dev-forecast-analyst`, `dev-forecast-manager`, `dev-forecast-forecasting`, `dev-tester`.
 
@@ -57,7 +58,7 @@ uv run python deploy/gcp.py status   --project <new-project-id>
 
 **Rollback.** `uv run python deploy/gcp.py rollback --project <id>` puts all traffic on the previous revision (no rebuild). `--service keycloak` does the same for Keycloak.
 
-**Adding a UAT participant.** Add a user to the realm file with `"value": "${UAT_PASSWORD_<NAME>}"` and one realm role, add `UAT_PASSWORD_<NAME>=...` to `deploy/.env.uat`, then run `deploy/gcp.py env-push` and `deploy/gcp.py keycloak`. The deploy refuses a placeholder with no value. Only the seven deliberately public toy-project logins in `demo-credentials.env` are versioned; never commit service or administrator secrets.
+**Adding a UAT participant.** Add a user to the realm file with `"value": "${UAT_PASSWORD_<NAME>}"` and one realm role, add `UAT_PASSWORD_<NAME>=...` to `deploy/.env.uat`, then run `deploy/gcp.py env-push` and `deploy/gcp.py keycloak`. The deploy refuses a placeholder with no value. Only the eight deliberately public toy-project logins in `demo-credentials.env` are versioned; never commit service or administrator secrets.
 
 ## Team access (FR-029, FR-030)
 

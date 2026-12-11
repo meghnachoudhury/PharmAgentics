@@ -34,6 +34,7 @@ from . import signoff
 from .schemas import (AgentJobRequest, BriefingQuery, BriefingScope, BriefingScopeRequest, InsightMark, ReleaseContext, ReviewRequest, SignoffRequest,
                       ViewAs, WorkerPoll, WorkerProgress, WorkerResult)
 from pharmagentics.tools import events as events_mod
+from pharmagentics.tools.brands import FORECAST_BRANDS
 
 logger = logging.getLogger(__name__)
 
@@ -139,17 +140,17 @@ def health() -> dict:
 def me(response: Response, p: rbac.Principal = Depends(rbac.require_user)) -> dict:
     """Who is signed in and what they may open (FR-008). Only the user's own details."""
     _no_store(response)
+    brands = brand_access.allowed_brands(p)
     lanes = {r.lane: {"role": r.name, "persona": r.persona, "label": r.label, "views": list(r.views),
                       "actions": list(r.actions), "available": rbac.lane_available(r.lane)
-                      and (r.lane != "forecast" or "BXA" in brand_access.allowed_brands(p))} for r in p.lanes}
-    return {"name": p.name, "username": p.sub, "auth_mode": auth.mode(), "lanes": lanes, "brand_ids": sorted(brand_access.allowed_brands(p)),
+                      and (r.lane != "forecast" or bool(brands & set(FORECAST_BRANDS)))} for r in p.lanes}
+    return {"name": p.name, "username": p.sub, "auth_mode": auth.mode(), "lanes": lanes, "brand_ids": sorted(brands),
             "evaluation": rbac.can_evaluate(p), "tester": p.is_tester, "view_as": p.view_as if p.is_tester else None}
 
 
 @app.post("/api/me/view-as", tags=["app"])
 def view_as(body: ViewAs, request: Request, response: Response, p: rbac.Principal = Depends(rbac.require_user)) -> dict:
-    """The test login switches between the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM)
-    and the Marketer (P4). P2 and P4 exist in Briefing only, so the Forecast lane drops out in those two views."""
+    """Switch the tester's effective Briefing and Forecast roles to the configured view."""
     if not p.is_tester:
         raise HTTPException(status_code=403, detail="Only the test login can switch views.")
     request.session["user"] = {**request.session["user"], "view_as": body.view}

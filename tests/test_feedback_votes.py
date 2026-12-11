@@ -112,11 +112,35 @@ def test_forecast_votes_follow_the_run_visibility(tmp_path):
     assert manager.post("/api/feedback/vote", json=body).status_code == 404  # not submitted yet
     assert signed_in("dev-forecast-analyst").post("/api/feedback/vote", json={**body, "view": "analyst"}).status_code == 200
     forecast_store.submit(rid, by="u-test", role="forecast-analyst")
+    assert signed_in("dev-forecast-forecasting").post("/api/feedback/vote", json=body).status_code == 404
     assert manager.post("/api/feedback/vote", json=body).status_code == 200
     docs = {d["view"]: d for d in stored(tmp_path)}
     assert "analyst_notes" not in docs["leadership"]["shown"]["narrative"]
     assert docs["analyst"]["shown"]["narrative"]["analyst_notes"] == "check SE feed"
     assert docs["analyst"]["scope"] == {"territory_id": "SOUTHEAST", "week_start": "2026-08-31", "window_weeks": 4}
+
+
+def test_a_forecast_viewer_can_vote_only_on_approved_answers(tmp_path):
+    rid = a_forecast_run()
+    viewer = signed_in("dev-marketer")
+    params = {"lane": "forecast", "ref": rid, "view": "leadership"}
+    body = {**params, "vote": "up"}
+    path = "/api/feedback/vote"
+    assert viewer.get(path, params=params).status_code == 404
+    assert viewer.post(path, json=body).status_code == 404
+
+    forecast_store.submit(rid, by="u-test", role="forecast-analyst")
+    assert viewer.get(path, params=params).status_code == 404
+    assert viewer.post(path, json=body).status_code == 404
+    assert not stored(tmp_path)
+
+    forecast_store.review(rid, "approved", None, by="u-test", role="forecast-manager")
+    assert viewer.post(path, json=body).status_code == 200
+    assert viewer.get(path, params=params).json()["vote"] == "up"
+    assert viewer.post(path, json={**body, "view": "analyst"}).status_code == 403
+    (doc,) = stored(tmp_path)
+    assert doc["review_status"] == "approved" and "analyst_notes" not in doc["shown"]["narrative"]
+    assert doc["personas"] == ["P4"] and doc["roles"] == ["briefing-marketer", "forecast-viewer"]
 
 
 def a_question_run(submitted: bool = False) -> str:

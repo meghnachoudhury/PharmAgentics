@@ -90,10 +90,11 @@ def for_lanes(snap: dict, lanes: set[str], case_lanes: set[str] | None = None) -
 
 
 def case_lanes(p: rbac.Principal) -> set[str]:
-    """Lanes whose per-case table the user may see: where they hold the analyst view, and every lane for the test login."""
+    """Per-case tables require lane Evaluation access and the analyst view or tester role."""
+    lanes = rbac.evaluation_lanes(p)
     if p.is_tester:
-        return {r.lane for r in p.lanes}
-    return {r.lane for r in p.lanes if rbac.ANALYST in r.views}
+        return lanes
+    return {r.lane for r in p.lanes if r.lane in lanes and rbac.ANALYST in r.views}
 
 
 def _percentile(values: list[float], q: float) -> float | None:
@@ -212,13 +213,13 @@ def _live_usage() -> dict:
 
 
 def _signed_in(p: rbac.Principal) -> set[str]:
-    """The lanes the Evaluation page may show this user. Analysts (P1, CA), the Insights Manager (P2) and the test
-    login only; the Director, the Marketer and the Forecast Brand Manager are refused here, whatever the page shows."""
+    """Require Evaluation access and return the lanes available on the page."""
     if not p.lanes:
         raise HTTPException(status_code=403, detail="Your account has no PharmAgentics role.")
-    if not rbac.can_evaluate(p):
+    lanes = rbac.evaluation_lanes(p)
+    if not lanes:
         raise HTTPException(status_code=403, detail="The Evaluation page is not part of this role.")
-    return {r.lane for r in p.lanes}
+    return lanes
 
 
 @router.get("/telemetry")

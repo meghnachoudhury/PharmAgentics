@@ -11,7 +11,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from pharmagentics.api import forecast_review, forecast_reports
+from pharmagentics.api import auth, forecast_review, forecast_reports
 from pharmagentics.api.app import app
 
 CLIENT = TestClient(app)
@@ -34,10 +34,10 @@ def sign_in(user: str) -> None:
     assert CLIENT.post("/auth/dev-login", data={"username": user}, follow_redirects=False).status_code == 303
 
 
-def _report(question: str = ASSUMPTIONS) -> str:
+def _report(question: str = ASSUMPTIONS, brand_id: str = "BXA") -> str:
     """A drafted report from one finished question, ready to submit (signed in as the analyst)."""
     sign_in("dev-forecast-analyst")
-    run_id = CLIENT.post("/api/forecast/ask", json={"question": question}).json()["forecast_run_id"]
+    run_id = CLIENT.post("/api/forecast/ask", json={"question": question, "brand_id": brand_id}).json()["forecast_run_id"]
     for _ in range(100):
         if CLIENT.get(f"/api/forecast/runs/{run_id}").json()["job_status"] != "running":
             break
@@ -126,6 +126,44 @@ def test_a_report_sent_to_both_is_approved_only_when_both_approve():
     assert _decide("dev-forecast-forecasting", rid, "approved").json()["review_status"] == "approved"
 
 
+def test_a_briefing_viewer_sees_the_leadership_report_only_after_approval():
+    rid = _report()
+    path = f"/api/forecast/reports/{rid}"
+    assert _listed("dev-marketer", rid) is None
+    assert CLIENT.get(path).status_code == 404
+
+    _submit(rid, ["BM", "FM"])
+    assert _decide("dev-forecast-manager", rid, "approved").json()["review_status"] == "pending_review"
+    assert _listed("dev-marketer", rid) is None
+    assert CLIENT.get(path).status_code == 404
+    assert CLIENT.post(f"{path}/draft", json={}).status_code == 403
+    assert CLIENT.post(f"{path}/submit", json={}).status_code == 403
+    assert CLIENT.post(f"{path}/review", json={"decision": "approved"}).status_code == 403
+
+    assert _decide("dev-forecast-forecasting", rid, "approved").json()["review_status"] == "approved"
+    row = _listed("dev-marketer", rid)
+    assert row["review_status"] == "approved" and row["awaits_you"] is False
+    response = CLIENT.get(path)
+    assert response.status_code == 200
+    report = response.json()
+    assert report["review_status"] == "approved" and report["sections"]
+    assert not {"traces", "history", "runs", "versions"} & report.keys()
+    assert CLIENT.get(path, params={"view_as": "analyst"}).json() == report
+
+
+def test_an_approved_lipidara_report_requires_the_viewers_lipidara_grant(monkeypatch):
+    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-viewer", ("Cardiovela viewer", ["forecast-viewer", "brand-bxa"]))
+    monkeypatch.setitem(auth.DEV_USERS, "dev-bxc-viewer", ("Lipidara viewer", ["forecast-viewer", "brand-bxc"]))
+    rid = _report(brand_id="BXC")
+    _submit(rid, ["FM"])
+    assert _decide("dev-forecast-forecasting", rid, "approved").status_code == 200
+    assert _listed("dev-bxa-viewer", rid) is None
+    assert CLIENT.get(f"/api/forecast/reports/{rid}").status_code == 404
+    assert _listed("dev-bxc-viewer", rid)["review_status"] == "approved"
+    assert CLIENT.get("/api/me").json()["lanes"]["forecast"]["available"] is True
+    assert CLIENT.get(f"/api/forecast/reports/{rid}").status_code == 200
+
+
 def test_a_return_from_either_brings_it_back_and_a_resubmission_starts_over():
     rid = _report()
     _submit(rid, ["BM", "FM"])
@@ -133,6 +171,8 @@ def test_a_return_from_either_brings_it_back_and_a_resubmission_starts_over():
     back = _decide("dev-forecast-forecasting", rid, "returned", "Name the forecast version.").json()
     assert back["review_status"] == "returned"
     assert back["review_note"] == "Forecasting Manager: Name the forecast version."
+    assert _listed("dev-marketer", rid) is None
+    assert CLIENT.get(f"/api/forecast/reports/{rid}").status_code == 404
     assert _decide("dev-forecast-manager", rid, "rejected", "late").status_code == 409  # no longer under review
 
     again = _submit(rid, ["BM", "FM"])
@@ -145,6 +185,8 @@ def test_a_rejection_from_either_ends_the_review():
     _submit(rid, ["BM", "FM"])
     assert _decide("dev-forecast-manager", rid, "rejected", "Not defensible.").json()["review_status"] == "rejected"
     assert _decide("dev-forecast-forecasting", rid, "approved").status_code == 409
+    assert _listed("dev-marketer", rid) is None
+    assert CLIENT.get(f"/api/forecast/reports/{rid}").status_code == 404
 
 
 @pytest.mark.parametrize("to", [[], ["XX"], ["BM", "BM"]])
@@ -163,3 +205,4 @@ def test_a_report_submitted_before_recipients_existed_is_the_brand_managers():
     assert _listed("dev-forecast-forecasting", rid) is None
     assert _listed("dev-forecast-manager", rid)["awaits_you"]
     assert _decide("dev-forecast-manager", rid, "approved").json()["review_status"] == "approved"
+    assert _listed("dev-director", rid)["review_status"] == "approved"

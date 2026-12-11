@@ -33,7 +33,7 @@ def sign_in(user: str) -> None:
 
 def test_runs_need_a_signed_in_forecast_role():
     assert CLIENT.post("/api/forecast/runs", json=NATIONAL).status_code == 401
-    sign_in("dev-analyst")  # a Briefing role holds no Forecast role
+    sign_in("dev-norole")
     assert CLIENT.post("/api/forecast/runs", json=NATIONAL).status_code == 403
     assert CLIENT.get("/api/forecast/cases").status_code == 403
 

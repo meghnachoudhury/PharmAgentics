@@ -48,12 +48,12 @@ _Last updated 2026-12-10._
 ## Try the app
 
 Open the [live app](https://pharmagentics-app-18389319270.us-central1.run.app) and sign in as `uat-tester`. This
-login can switch between every role from the account menu (top right, "View as"). After a quiet spell the first
+login can switch between five views from the account menu (top right, "View as"). After a quiet spell the first
 sign-in takes 15 to 30 seconds while the sign-in service wakes up.
 
 | Login | Password | Role |
 | :- | :- | :- |
-| `uat-tester` | `BjpYK5HgqNCObxxL` | Every role, switched from the account menu |
+| `uat-tester` | `CedarMangoKite47` | Five views, switched from the account menu |
 | `uat-briefing-analyst` | `1kS0UoPCUFR9aqw4` | Commercial Analyst: writes a briefing and sends it for sign-off |
 | `uat-briefing-insights` | `Potk5cY8snyayrHb` | Insights Manager: signs a briefing off or returns it |
 | `uat-briefing-director` | `J41a1R8lgkZUmkv2` | Brand Director: reads signed-off briefings only |
@@ -61,6 +61,9 @@ sign-in takes 15 to 30 seconds while the sign-in service wakes up.
 | `uat-forecast-analyst` | `UHzTdiSH0hPIHmnC` | Commercial Analyst: explains a forecast miss and sends the report for review |
 | `uat-forecast-manager` | `eIaf0-YtGvg7nPca` | Brand Manager: reviews the forecast reports sent to them (the commercial side) |
 | `uat-forecast-forecasting` | `_-I6WjEXNxwtdeDA` | Forecasting Manager: reviews the forecast reports sent to them (the forecast itself) |
+
+The four Briefing logins can also read approved Forecast reports for their authorized brands. The tester's
+**Insights Manager** and **Marketer** views have the same Forecast access.
 
 The passwords are public on purpose: the data is synthetic and the logins exist so that anyone can look around.
 

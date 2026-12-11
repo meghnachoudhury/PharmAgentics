@@ -60,8 +60,10 @@ def test_the_realm_has_exactly_the_eight_uat_logins_with_their_roles_and_brand_g
     assert set(users) == set(SHARED_LOGINS) and len(users) == 8
     both = ["brand-bxa", "brand-bxc"]
     assert {n: u["realmRoles"] for n, u in users.items()} == {
-        "uat-briefing-analyst": ["briefing-analyst", *both], "uat-briefing-insights": ["briefing-insights", *both],
-        "uat-briefing-director": ["briefing-director", *both], "uat-briefing-marketer": ["briefing-marketer", *both],
+        "uat-briefing-analyst": ["briefing-analyst", "forecast-viewer", *both],
+        "uat-briefing-insights": ["briefing-insights", "forecast-viewer", *both],
+        "uat-briefing-director": ["briefing-director", "forecast-viewer", *both],
+        "uat-briefing-marketer": ["briefing-marketer", "forecast-viewer", *both],
         "uat-forecast-analyst": ["forecast-analyst", "brand-bxa", "brand-bxc"], "uat-forecast-manager": ["forecast-manager", "brand-bxa", "brand-bxc"],
         "uat-forecast-forecasting": ["forecast-forecasting", *both], "uat-tester": ["tester", *both]}
 

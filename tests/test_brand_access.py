@@ -29,10 +29,10 @@ def environment(monkeypatch, tmp_path):
     monkeypatch.setitem(auth.DEV_USERS, "dev-bxc-only", ("BXC only", ["tester", "brand-bxc"]))
     # Every Briefing login holds both brands (Session 2026-11-27), so "same persona, fewer grants" (core-010 US2) is made here
     # from fabricated principals: the stand-ins a person would be if the realm gave them BXA only.
-    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-analyst", ("Ace", ["briefing-analyst", "brand-bxa"]))
-    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-insights", ("Marcus", ["briefing-insights", "brand-bxa"]))
-    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-director", ("Diana", ["briefing-director", "brand-bxa"]))
-    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-marketer", ("Magdalena", ["briefing-marketer", "brand-bxa"]))
+    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-analyst", ("Ace", ["briefing-analyst", "forecast-viewer", "brand-bxa"]))
+    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-insights", ("Marcus", ["briefing-insights", "forecast-viewer", "brand-bxa"]))
+    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-director", ("Diana", ["briefing-director", "forecast-viewer", "brand-bxa"]))
+    monkeypatch.setitem(auth.DEV_USERS, "dev-bxa-marketer", ("Magdalena", ["briefing-marketer", "forecast-viewer", "brand-bxa"]))
     jobs.reset()
     yield
     jobs.reset()
@@ -256,8 +256,10 @@ def test_mismatched_engine_brand_is_never_saved():
 def test_tester_switch_retains_actual_grants_and_forecast_follows_them():
     # Lipidara has a forecast series since 2026-12-09, so a Lipidara-only account opens Forecast, for Lipidara only.
     c = signed_in("dev-bxc-only")
-    assert c.get("/api/me").json()["brand_ids"] == ["BXC"]
-    assert c.post("/api/me/view-as", json={"view": "leadership"}).json()["brand_ids"] == ["BXC"]
+    me = c.get("/api/me").json()
+    assert me["brand_ids"] == ["BXC"] and me["lanes"]["forecast"]["available"] is True
+    me = c.post("/api/me/view-as", json={"view": "leadership"}).json()
+    assert me["brand_ids"] == ["BXC"] and me["lanes"]["forecast"]["available"] is True
     assert c.get("/api/briefing/context").json()["product_ids"] == ["BXC"]
     for path in ("/api/forecast/runs", "/api/forecast/status", "/api/forecast/drivers"):
         assert c.get(path).status_code == 200
@@ -290,7 +292,7 @@ def test_agent_triage_cannot_be_reused_by_another_scope_or_requester():
 
 def test_grant_changes_take_effect_on_next_sign_in(monkeypatch):
     c = signed_in("dev-analyst")
-    monkeypatch.setitem(auth.DEV_USERS, "dev-analyst", ("Same analyst", ["briefing-analyst", "brand-bxa"]))
+    monkeypatch.setitem(auth.DEV_USERS, "dev-analyst", ("Same analyst", ["briefing-analyst", "forecast-viewer", "brand-bxa"]))
     assert c.get("/api/me").json()["brand_ids"] == ["BXA", "BXC"]
     c.get("/auth/logout", follow_redirects=False)
     c.post("/auth/dev-login", data={"username": "dev-analyst"}, follow_redirects=False)

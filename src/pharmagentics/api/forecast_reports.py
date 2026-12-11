@@ -438,7 +438,6 @@ def routes(Forecast) -> None:
         response.headers["Cache-Control"] = "no-store"
         p, role = who
         rbac.allow(role, "read")
-        # A leader lists only what was sent to them (forecast_review); the analyst lists every report.
         rows = [r for r in all_reports() if forecast_review.addressed_to(role, r) and brand_access.can_read(p, r)]
         return {"reports": [{"id": r["id"], "title": view(r, False)["title"], "review_status": r["review_status"],
                              "created_at": r["created_at"], "reviewed_at": r.get("reviewed_at"), "findings": len(r["findings"]),
@@ -452,7 +451,7 @@ def routes(Forecast) -> None:
         rbac.allow(role, "read")
         r = _record(rid, who[0])
         analyst = "run" in role.actions and view_as != "leadership"
-        if not forecast_review.addressed_to(role, r):  # a leader opens only what was sent to them
+        if not forecast_review.addressed_to(role, r):
             raise HTTPException(status_code=404, detail="No such report.")
         return view(r, analyst, role)
 
