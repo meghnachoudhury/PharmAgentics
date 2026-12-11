@@ -548,11 +548,20 @@ def _claims(outputs):
     return outputs.get("claims") or [], {e["id"]: e for e in outputs.get("evidence") or []}
 
 
+def _asks_back(outputs) -> bool:
+    """An answer that asks the analyst a question instead of answering (`trajectory.clarify`, e.g. a question with no
+    period) and states no numbers: there is nothing to reconcile, so the claim checks leave it out rather than score 0.
+    A system cannot hide behind it: key_fact_recall, also gated, still counts every must-state fact it did not state."""
+    return bool(_trajectory(outputs).get("clarify")) and not extract(_UNFILLED.sub(" ", _answer(outputs)))
+
+
 @scorer(name="claims_reconcile",
         description="Share of claims whose evidence query, re-run on the data, gives the claimed value (EV-1.1).")
 def claims_reconcile(outputs) -> Feedback:
     claims, evidence = _claims(outputs)
     if not claims:
+        if _asks_back(outputs):
+            return _not_scored("the answer asks the analyst for the scope and states no numbers")
         return Feedback(value=0.0, rationale="The answer carries no claims.")
     bad = []
     with duckdb.connect(str(DATABASE), read_only=True) as con:
@@ -597,6 +606,8 @@ def numbers_traced(outputs) -> Feedback:
 def links_resolve(outputs) -> Feedback:
     claims, evidence = _claims(outputs)
     if not claims:
+        if _asks_back(outputs):
+            return _not_scored("the answer asks the analyst for the scope and states no numbers")
         return Feedback(value=0.0, rationale="The answer carries no claims.")
     pinned = data_fingerprint()
     bad = [c["value"] for c in claims

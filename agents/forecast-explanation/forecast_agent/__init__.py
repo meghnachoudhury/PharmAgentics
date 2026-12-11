@@ -91,6 +91,15 @@ def _answer(question, model, db, territory, weeks, on_step, drop_controls, inten
                     "abstained": True, "trajectory": {"scope_read_by": read_by},
                     "report": {"out_of_scope": scope.out_of_scope, "scope": scope.card(),
                                "question": scope.question, "intent": scope.intent, "brand_id": S.BRAND}}
+        if scope.needs_period and weeks is None:
+            # Asked with no period and no confirmed scope: ask for the weeks rather than guess them.
+            text = ("This question names no period, so nothing was investigated. Choose the weeks, and the territory if "
+                    "you mean one, on the scope card. For the weeks you choose, each driver is compared with control "
+                    "territories that had no episode of their own in those weeks.")
+            return {"system": "forecast_agent" if model else "forecast_rules", "answer": text, "claims": [], "evidence": [],
+                    "abstained": True, "trajectory": {"scope_read_by": read_by, "clarify": "period", "cards": []},
+                    "report": {"out_of_scope": text, "needs_period": True, "scope": scope.card(),
+                               "question": scope.question, "intent": scope.intent, "brand_id": S.BRAND}}
         steps("Checking the data and investigating")
         case = Case(reg, scope, drop_controls)
         trajectory = {"model": model, "scope_read_by": read_by, "investigator": "rules", "tool_calls": 0,

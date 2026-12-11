@@ -11,7 +11,7 @@ A model where the language is, code where the math is. The analyst asks in words
 | # | Step | Who | Module |
 | :- | :- | :- | :- |
 | 1 | Read the question into period, territory and intent | **Model**, with code checking every field (keyword rules when no model is set or its reading is unusable) | `reader.py`, `scope.py` |
-| 2 | Confirm the scope card (intent, territory, weeks) | **Analyst** | UI |
+| 2 | Confirm the scope card (intent, territory, weeks). A question that names no period is flagged (`needs_period`, by code or by the model's `period_given`): the card asks for the weeks and Investigate waits until they are chosen; asked directly with no period, the engine answers with that question instead of guessing | **Analyst** | UI |
 | 3 | Data gate: set aside provisional weeks; abstain if all are | Code | `engine.py` |
 | 4 | Miss, and each territory's miss beyond its clean peers (the territories with no episode of their own in those weeks) | Code | `engine.py` |
 | 5 | Find episodes in the context tables (no hand-written calendar) | Code | `engine.py` |

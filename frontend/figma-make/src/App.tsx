@@ -681,6 +681,7 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
   const [scope,setScope] = useState<ForecastScope | null>(null)
   const [territory,setTerritory] = useState<string>("")
   const [weekFrom,setWeekFrom] = useState("")
+  const [periodChosen,setPeriodChosen] = useState(false)  // a question with no period waits for the analyst's weeks
   const [weekTo,setWeekTo] = useState("")
   const [intent,setIntent] = useState("")
   const [loading,setLoading] = useState(true)
@@ -709,7 +710,7 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
   const [brand,setBrand] = useState<string | null>(null)
   const brands = context?.brands ?? []
   const brandNow = brands.find(b=>b.id === brand) ?? brands[0]
-  const readScope = async (q: string, b = brand) => { setBusy(true); setError(null); try { const sc = await forecastScope({question: q, brand_id: b ?? brandNow?.id ?? null, engine: chosen}); setScope(sc); setIntent(sc.intent); setTerritory(sc.territory); setWeekFrom(sc.weeks[0] ?? ""); setWeekTo(sc.weeks[sc.weeks.length - 1] ?? "") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
+  const readScope = async (q: string, b = brand) => { setBusy(true); setError(null); try { const sc = await forecastScope({question: q, brand_id: b ?? brandNow?.id ?? null, engine: chosen}); setScope(sc); setPeriodChosen(!sc.needs_period); setIntent(sc.intent); setTerritory(sc.territory); setWeekFrom(sc.weeks[0] ?? ""); setWeekTo(sc.weeks[sc.weeks.length - 1] ?? "") } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   const onAsk = async (event: React.FormEvent) => { event.preventDefault(); if (question.trim().length >= 3) await readScope(question.trim()) }
   // The confirmed scope always travels with the question, so the run uses exactly what the analyst saw.
   const investigate = async () => { if (!scope) return; setBusy(true); setError(null); try { setSelected(await askForecast({question: scope.question, territory_id: territory, week_from: weekFrom || null, week_to: weekTo || null, intent: intent || null, brand_id: scope.brand_id ?? null, engine: chosen})); setScope(null); await refresh() } catch(e) { setError(message(e)) } finally { setBusy(false) } }
@@ -795,15 +796,16 @@ function ForecastWorkspace({me, section, onSection, onBusy, ask, openItem, onSho
             <dt className="text-muted">Where</dt><dd>{scope.territory_name}</dd>
             <dt className="text-muted">Investigation</dt><dd>{scope.investigator === "model" ? "the model investigates (comparison arm)" : "the rules investigate; code computes every number"}</dd>
           </dl>
-          {!!scope.notes.length && <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">{scope.notes.map(n=><li key={n}>{longDates(n)}</li>)}</ul>}
+          {scope.needs_period && !periodChosen ? <Notice tone="warn">Your question names no period. Choose the first and last week below before investigating; nothing is guessed.</Notice>
+            : !!scope.notes.length && <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">{scope.notes.map(n=><li key={n}>{longDates(n)}</li>)}</ul>}
           <label className={LABEL}>The question asks<select value={intent} onChange={e=>setIntent(e.target.value)} disabled={busy} className={FIELD}>{FORECAST_INTENTS.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
           <div className="grid gap-4 sm:grid-cols-3">
             <label className={LABEL}>Territory<select value={territory} onChange={e=>setTerritory(e.target.value)} disabled={!context || busy} className={FIELD}>{(context?.territory_ids ?? [scope.territory]).map(id=><option key={id} value={id}>{labelTerritory(id)}</option>)}</select></label>
-            <label className={LABEL}>First week<select value={weekFrom} onChange={e=>setWeekFrom(e.target.value)} disabled={!context || busy} className={FIELD}>{(context?.available_weeks ?? [weekFrom]).map(w=><option key={w} value={w}>{labelWeek(w)}</option>)}</select></label>
-            <label className={LABEL}>Last week<select value={weekTo} onChange={e=>setWeekTo(e.target.value)} disabled={!context || busy} className={FIELD}>{(context?.available_weeks ?? [weekTo]).filter(w=>w >= weekFrom).map(w=><option key={w} value={w}>{labelWeek(w)}</option>)}</select></label>
+            <label className={LABEL}>First week<select value={weekFrom} onChange={e=>{ setWeekFrom(e.target.value); setPeriodChosen(true) }} disabled={!context || busy} className={FIELD}>{(context?.available_weeks ?? [weekFrom]).map(w=><option key={w} value={w}>{labelWeek(w)}</option>)}</select></label>
+            <label className={LABEL}>Last week<select value={weekTo} onChange={e=>{ setWeekTo(e.target.value); setPeriodChosen(true) }} disabled={!context || busy} className={FIELD}>{(context?.available_weeks ?? [weekTo]).filter(w=>w >= weekFrom).map(w=><option key={w} value={w}>{labelWeek(w)}</option>)}</select></label>
           </div>
         </>}
-        <div className="flex flex-wrap justify-end gap-2 border-t border-rule pt-4"><button type="button" disabled={busy} onClick={()=>setScope(null)} className={BTN2}>Edit question</button>{!scope.out_of_scope && <button type="button" disabled={busy} onClick={()=>void investigate()} className={BTN}>{busy ? "Starting…" : "Investigate"}</button>}</div>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-rule pt-4"><button type="button" disabled={busy} onClick={()=>setScope(null)} className={BTN2}>Edit question</button>{!scope.out_of_scope && <button type="button" disabled={busy || !periodChosen} title={periodChosen ? undefined : "Choose the weeks first"} onClick={()=>void investigate()} className={BTN}>{busy ? "Starting…" : "Investigate"}</button>}</div>
       </section>}
     </>}
     {!analyst && section === "workbench" && <p className="text-sm text-muted">Forecast reports waiting for your review are under the Reports tab.</p>}

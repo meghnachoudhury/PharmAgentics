@@ -67,3 +67,27 @@ def test_an_abstained_case_has_no_cards():
     c = case("Week of 2026-05-04, New England: Is the deviation reliable, or a data issue?")
     run_rules(c, "code")
     assert c.cards() == []
+
+
+# ---- a question with no period is asked back, not guessed (2026-12-11) ------------------------------------------
+NO_PERIOD_Q = "Are contributions supported by suitable comparisons?"
+
+
+def test_a_question_with_no_period_is_flagged_on_the_scope_card():
+    from forecast_agent.scope import confident, parse_scope as parse
+
+    sc = parse(NO_PERIOD_Q, FIRST, LATEST)
+    assert sc.needs_period and sc.card()["needs_period"]
+    assert not confident(NO_PERIOD_Q, sc)  # a model may read it, but the analyst still chooses the weeks
+    assert not parse("Week of 2026-08-24: How much of the miss does each driver explain?", FIRST, LATEST).needs_period
+
+
+def test_asked_with_no_period_and_no_confirmed_scope_nothing_is_investigated():
+    out = answer(NO_PERIOD_Q)
+    assert out["abstained"] and out["trajectory"]["clarify"] == "period" and out["claims"] == []
+    assert "names no period" in out["answer"]
+
+
+def test_weeks_confirmed_on_the_scope_card_run_as_usual():
+    out = answer(NO_PERIOD_Q, weeks=["2026-06-01", "2026-06-08"])
+    assert not out.get("abstained") and out["claims"]

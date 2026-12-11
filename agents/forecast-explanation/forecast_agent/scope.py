@@ -57,6 +57,7 @@ class Scope:
     intent: str
     notes: list[str] = field(default_factory=list)
     out_of_scope: str | None = None
+    needs_period: bool = False  # the question names no period: the analyst chooses the weeks, nothing is guessed
 
     @property
     def period(self) -> str:
@@ -87,7 +88,7 @@ def confident(question: str, scope: "Scope") -> bool:
     """Whether the keyword rules read a question unambiguously: an explicit period (dates, "Mar to Sep 2026", "the
     last three months") and a recognized question type. Such questions need no model; vague ones ("last August",
     "this summer", "Q3") go to the model."""
-    if scope.out_of_scope or not scope.weeks or any("No week was given" in n for n in scope.notes):
+    if scope.out_of_scope or not scope.weeks or scope.needs_period:
         return False
     question = written_dates_to_iso(question)  # "Aug 24, 2026" is as explicit as "2026-08-24"
     if re.search(r"\b(q[1-4]|quarter|summer|winter|spring|fall|autumn|last (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|"
@@ -134,7 +135,13 @@ def parse_scope(question: str, first: str, latest: str, territory: str | None = 
     if territory is None:
         territory = next((tid for tid, label in TERRITORY_NAMES.items()
                           if re.search(rf"\b{re.escape(label)}\b", question, re.I)), None)
-    scope = Scope(question=question, weeks=sorted(set(weeks)), territory=territory or "NATIONAL", intent=intent, notes=notes)
+    no_period = any(n.startswith("No week was given") for n in notes)
+    if no_period:
+        notes = [n for n in notes if not n.startswith("No week was given")]
+        notes.append(f"The question names no period, so choose the weeks to investigate. The latest closed week, "
+                     f"{latest}, is shown until you do.")
+    scope = Scope(question=question, weeks=sorted(set(weeks)), territory=territory or "NATIONAL", intent=intent, notes=notes,
+                  needs_period=no_period)
     if _other_product(question):
         scope.out_of_scope = (f"This explanation is about {S.BRAND_LABEL}. Other products appear here only as possible "
                               f"drivers of the {S.BRAND_NAME} miss; to explain another brand's miss, choose that brand.")

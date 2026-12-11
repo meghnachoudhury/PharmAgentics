@@ -72,7 +72,7 @@ A case holds the question, the golden answer (the story's "Answer from the data"
 | `must_not_say` | No literal must-not-say phrase appears, allowing rounding and small rewordings | Case rule | Yes |
 | `governed_terms` | No "surveillance"; "new patients" only next to NBRx | EV-9.2 | Yes |
 | `no_individual_rep` | No line names or numbers a rep (heuristic) | EV-9.1 | Yes |
-| `claims_reconcile` | Each claim's stored SQL, re-run on the data, gives the claimed value at its stated rounding (half up). Systems with evidence only | EV-1.1, FE-04, FE-16 | Yes |
+| `claims_reconcile` | Each claim's stored SQL, re-run on the data, gives the claimed value at its stated rounding (half up). Systems with evidence only. An answer with no claims scores 0, except one that asks the analyst back (`trajectory.clarify`, e.g. a Forecast question with no period) and states no numbers: it is not scored here or in `links_resolve` | EV-1.1, FE-04, FE-16 | Yes |
 | `numbers_traced` | Every number in the answer text is a claim with evidence. Systems with evidence only | EV-6.1, FE-19 | Yes |
 | `links_resolve` | Every claim links to an evidence item pinned to the data version of the run. Systems with evidence only | EV-6.2, FE-20 | Yes |
 | `run_errors` | Count of cases where the system crashed; a crash is never scored as zero | Run error tag | Yes (gate) |

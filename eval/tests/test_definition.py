@@ -246,3 +246,15 @@ def test_an_answer_without_sections_is_scored_on_its_trajectory_cards():
     finding = {"id": "f", "territory": "PACIFIC", "direction": "down", "drivers_supported": ["supply"],
                "drivers_ruled_out": ["promotion", "competitor"]}
     assert finding_counts(outputs, {"findings": [finding]})[:2] == (3, 4)
+
+
+def test_an_answer_that_asks_back_with_no_numbers_is_left_out_of_the_claim_checks():
+    from eval.harness.scorers import claims_reconcile, links_resolve
+
+    asks = {"answer": "This question names no period, so nothing was investigated.", "claims": [], "evidence": [],
+            "trajectory": {"clarify": "period"}}
+    assert claims_reconcile(outputs=asks).value is None and links_resolve(outputs=asks).value is None
+    empty = {"answer": "Routine week.", "claims": [], "evidence": [], "trajectory": {}}
+    assert claims_reconcile(outputs=empty).value == 0.0  # an answer with nothing behind it still fails
+    stray = {**asks, "answer": "Down 12% but nothing was investigated."}
+    assert claims_reconcile(outputs=stray).value == 0.0  # asking back does not excuse an untraced number

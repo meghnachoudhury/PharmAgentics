@@ -23,7 +23,10 @@ The data runs from {first} to {latest}. Today is the week of {latest}; read rela
 Sep to Nov, winter Dec to Feb. Q1 Jan to Mar, Q2 Apr to Jun, Q3 Jul to Sep, Q4 Oct to Dec.
 - period_start and period_end are calendar dates (YYYY-MM-DD) covering what the question asks about. A month,
   quarter, season or year means its whole span: "June 2026" is 2026-06-01 to 2026-06-30. Only a single day or
-  "the week of" a day is one week: give that date for both. If no period is given, give {latest} for both.
+  "the week of" a day is one week: give that date for both. If the question names no period at all, give {latest}
+  for both and set period_given to false; the analyst will choose the weeks. Never guess a period.
+- period_given is true when the question names or implies a period (a date, month, quarter, season, "last
+  August", "the last three months"), false when it names none.
 - territory is one of: {territories}. Use NATIONAL when no territory is named or for "national", "overall",
   "which region" or "where".
 - intent is one of:
@@ -75,9 +78,11 @@ def read_scope(question: str, first: str, latest: str, spec: str) -> tuple[Scope
     @tool
     def set_scope(period_start: Annotated[str, "YYYY-MM-DD"], period_end: Annotated[str, "YYYY-MM-DD"],
                   territory: Annotated[str, "A territory id or NATIONAL"], intent: Annotated[str, "One intent id"],
-                  out_of_scope: Annotated[str, "A reason in words, or empty"] = "") -> str:
+                  out_of_scope: Annotated[str, "A reason in words, or empty"] = "",
+                  period_given: Annotated[bool, "False when the question names no period"] = True) -> str:
         """Record how the question should be read."""
-        got.update(start=period_start, end=period_end, territory=territory, intent=intent, out_of_scope=out_of_scope)
+        got.update(start=period_start, end=period_end, territory=territory, intent=intent, out_of_scope=out_of_scope,
+                   period_given=period_given)
         return "Recorded. Stop."
 
     instructions = PROMPT.format(brand=S.BRAND_LABEL, first=first, latest=latest, territories=", ".join(TERRITORY_NAMES),
@@ -96,6 +101,10 @@ def read_scope(question: str, first: str, latest: str, spec: str) -> tuple[Scope
     reason = " ".join(str(got.get("out_of_scope") or "").split())[:200]
     if any(ch.isdigit() for ch in reason):
         reason = "The question is outside what this agent explains."
+    if got.get("period_given") is False or str(got.get("period_given")).lower() == "false":
+        return Scope(question=rules.question, weeks=[latest], territory=territory, intent=intent,
+                     notes=[f"The question names no period, so choose the weeks to investigate. The latest closed "
+                            f"week, {latest}, is shown until you do."], out_of_scope=reason or None, needs_period=True), "model"
     return Scope(question=rules.question, weeks=weeks, territory=territory, intent=intent,
                  notes=[f"Read by the model as {weeks[0]}" + (f" to {weeks[-1]}" if len(weeks) > 1 else "") + "."],
                  out_of_scope=reason or None), "model"

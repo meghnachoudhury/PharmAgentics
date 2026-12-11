@@ -24,6 +24,14 @@ next: Sienna and Alvin review the Forecast findings and must-say drafts; then de
 
 The model adds nothing measurable yet. Where it chooses (the investigator), it rejected Metacora for the week of 2026-08-24.
 
+## Also: a question with no period is asked back (later the same day)
+
+- `Scope.needs_period` (rules: no period read; model: `period_given` false). The scope card warns and Investigate waits for the analyst's weeks; `answer()` with no confirmed weeks returns a question, not a guessed answer (`trajectory.clarify = "period"`).
+- `claims_reconcile` and `links_resolve` leave out an answer that asks back and states no numbers (it used to score 0). Briefing never sets `clarify`, so it is unaffected.
+- FM-Q4 on the Agent: must-say 0.889 to 0.944. Gates pass: scripted `860a9f5c` against `de582954`, agent `be50730a` (rescored from `11849175`) against `6577dcc6`.
+- Question reading (40 paraphrases) is unchanged on rules and Haiku. Two older Haiku misses read "July 6 to August 31, 2026" as one week (the first date has no year); worth its own fix.
+- `eval gate` prints `key_fact_recall_pooled` and `finding_recall_pooled` as "missing on one run" for Forecast runs (also before this change): the headline is not compared for this lane yet.
+
 ## Next
 
 - Review the drafts (`reviewed: false`): findings and must-say on the 18 cases.
