@@ -45,3 +45,16 @@ The first Lipidara Haiku pass (`45a79c26`) had one crashed brief (a transient `I
 - A competitor event of a different shape (a gain that builds over weeks, or one with no matching brand loss) has not been planted.
 - `gcp.py telemetry` still rebuilds the export without the holdout and planted rows; copy the committed file to the bucket instead.
 - Keycloak is behind by the Forecast lane's Lipidara logins (needs Docker running).
+
+## Holdout rerun with I11 (2026-12-10, evening)
+
+Michael asked for one rerun so the published holdout numbers describe the deployed engine. One pass, 8 unseen questions a brand, at 388bb14. Nothing was tuned on it and the misses were not read.
+
+| Run | Key facts (2026-12-09) | Findings | Briefs that hit a limit |
+| :- | :- | :- | :- |
+| Cardiovela, Scripted `66623e39` | 0.708 (0.708) | 1.000 | 0 |
+| Cardiovela, Haiku `624d86ba` | 0.750 (0.792) | 1.000 | 1 of 8 |
+| Lipidara, Scripted `e0346f8e` | 0.815 (0.815) | 1.000 | 0 |
+| Lipidara, Haiku `1308b67a` | 0.815 (0.778) | 1.000 | 2 of 8 |
+
+Scripted is unchanged, so I11 did not move the holdout. The two Haiku moves are one key fact each way, which is single-pass variation. No false drivers and no run errors. `export-telemetry --include-heldout` rewrote `src/pharmagentics/api/telemetry.json` (the planted block is kept); the latest development runs are now the four I11 runs.
