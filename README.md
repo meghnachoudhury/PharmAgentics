@@ -58,8 +58,9 @@ sign-in takes 15 to 30 seconds while the sign-in service wakes up.
 | `uat-briefing-insights` | `Potk5cY8snyayrHb` | Insights Manager: signs a briefing off or returns it |
 | `uat-briefing-director` | `J41a1R8lgkZUmkv2` | Brand Director: reads signed-off briefings only |
 | `uat-briefing-marketer` | `mZIJQCNASQgmhUXz` | Marketer: signed-off briefings, with a promotion read |
-| `uat-forecast-analyst` | `UHzTdiSH0hPIHmnC` | Commercial Analytics Analyst: explains a forecast miss |
-| `uat-forecast-manager` | `eIaf0-YtGvg7nPca` | Brand Manager: reviews forecast reports |
+| `uat-forecast-analyst` | `UHzTdiSH0hPIHmnC` | Commercial Analyst: explains a forecast miss and sends the report for review |
+| `uat-forecast-manager` | `eIaf0-YtGvg7nPca` | Brand Manager: reviews the forecast reports sent to them (the commercial side) |
+| `uat-forecast-forecasting` | `_-I6WjEXNxwtdeDA` | Forecasting Manager: reviews the forecast reports sent to them (the forecast itself) |
 
 The passwords are public on purpose: the data is synthetic and the logins exist so that anyone can look around.
 
@@ -84,7 +85,7 @@ The passwords are public on purpose: the data is synthetic and the logins exist 
 4. **Forecast explanation.** Switch back to **Analyst**, open **Forecast explanation** and pick an example question,
    such as how much of a week's miss each driver explains. Confirm how the app read the question, then choose
    **Investigate**. The answer splits the miss into drivers and a remainder that stays labelled unexplained. You can
-   ask follow-ups, pin findings and draft a report for the Brand Manager.
+   ask follow-ups, pin findings and draft a report, then send it to the Brand Manager, the Forecasting Manager, or both.
 
    ![A forecast miss split by driver, with the unexplained part kept](docs/img/forecast.png)
 

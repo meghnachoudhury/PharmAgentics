@@ -12,8 +12,9 @@ Build DuckDB, start the app with the existing local launch command, and sign in 
 | dev-insights | uat-briefing-insights | Insights Manager (P2) | BXA, BXC |
 | dev-director | uat-briefing-director | Brand Director (P3) | BXA, BXC |
 | dev-marketer | uat-briefing-marketer | Marketer (P4) | BXA, BXC |
-| dev-forecast-analyst | uat-forecast-analyst | Commercial Analytics Analyst (CA) | BXA |
-| dev-forecast-manager | uat-forecast-manager | Brand Manager (BM) | BXA |
+| dev-forecast-analyst | uat-forecast-analyst | Commercial Analyst (CA) | BXA, BXC |
+| dev-forecast-manager | uat-forecast-manager | Brand Manager (BM) | BXA, BXC |
+| dev-forecast-forecasting | uat-forecast-forecasting | Forecasting Manager (FM) | BXA, BXC |
 | dev-tester | uat-tester | Tester, switches personas | BXA, BXC |
 | dev-analyst-no-brands | Not seeded | Briefing analyst | None |
 

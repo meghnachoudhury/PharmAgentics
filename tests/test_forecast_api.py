@@ -305,7 +305,7 @@ def test_a_report_is_drafted_from_the_runs_pins_and_follows_them(monkeypatch):
     third = settled(rid)
     assert not any(k.endswith(" weekly") and k.startswith("F2") for k in third["charts"])
     assert CLIENT.post(f"/api/forecast/reports/{rid}/draft", json={"instruction": "shorter"}).status_code == 409  # no model
-    assert CLIENT.post(f"/api/forecast/reports/{rid}/submit").json()["review_status"] == "pending_review"
+    assert CLIENT.post(f"/api/forecast/reports/{rid}/submit", json={"recipients": ["BM"]}).json()["review_status"] == "pending_review"
     assert CLIENT.post(f"/api/forecast/reports/{rid}/draft", json={}).status_code == 409  # locked once submitted
 
     sign_in("dev-forecast-manager")

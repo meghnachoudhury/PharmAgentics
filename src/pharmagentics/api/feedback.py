@@ -445,7 +445,7 @@ def load_feedback(backend) -> tuple[list[dict], list[dict]]:
     return docs(PULSE_PREFIX), docs(SURVEY_PREFIX)
 
 
-PERSONA_ORDER = ("P1", "P3", "CA", "BM")  # the Briefing pair, then the Forecast pair
+PERSONA_ORDER = ("P1", "P3", "CA", "BM", "FM")  # the Briefing pair, then the Forecast personas
 
 
 def _role_key(doc: dict) -> str:

@@ -151,7 +151,7 @@ class ViewAs(BaseModel):
     """The test login's choice: the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM) or the Marketer (P4)."""
     model_config = ConfigDict(extra="forbid")
 
-    view: Literal["analyst", "insights", "leadership", "marketer"]
+    view: Literal["analyst", "insights", "leadership", "marketer", "forecasting"]
 
 
 class ReviewRequest(BaseModel):

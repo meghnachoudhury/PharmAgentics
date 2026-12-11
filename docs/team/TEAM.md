@@ -12,9 +12,10 @@ How to use, host, run and deploy the PharmAgentics web app. For the design behin
 | `uat-briefing-insights` | Insights Manager (P2) | Reads the analyst's full view of briefs sent for sign-off, read-only; signs off or returns them (comment required; single numbers can be flagged) |
 | `uat-briefing-director` | Brand Director (P3) | Executive summaries of signed-off briefs only; no evidence |
 | `uat-briefing-marketer` | Marketer (P4) | The same executive summaries as the Director, for now; no evidence |
-| `uat-forecast-analyst` | Commercial Analytics Analyst (CA) | Forecast section (coming soon) |
-| `uat-forecast-manager` | Brand Manager (BM) | Forecast section (coming soon) |
-| `uat-tester` | Test view (not a persona) | Both lanes. "View as" in the account menu switches between **Analyst** (P1 and CA), **Insights Manager** (P2), **Leadership** (P3 and BM) and **Marketer** (P4), with exactly those roles' rights, so one login sees everything the four personas see. For the team and the mentor; its events and feedback are marked `test` |
+| `uat-forecast-analyst` | Commercial Analyst (CA) | Asks Forecast questions, drafts reports, sends each to the Brand Manager, the Forecasting Manager, or both |
+| `uat-forecast-manager` | Brand Manager (BM) | Reviews the Forecast reports sent to them: approves, returns or rejects |
+| `uat-forecast-forecasting` | Forecasting Manager (FM) | Reviews the Forecast reports sent to them: approves, returns or rejects |
+| `uat-tester` | Test view (not a persona) | Both lanes. "View as" in the account menu switches between **Analyst** (P1 and CA), **Insights Manager** (P2), **Leadership** (P3 and BM), **Marketer** (P4) and **Forecasting Manager** (FM), with exactly those roles' rights, so one login sees everything the personas see. For the team and the mentor; its events and feedback are marked `test` |
 
 The seven passwords are shared on purpose (toy project, synthetic data): they are in [`deploy/demo-credentials.env`](../../deploy/demo-credentials.env), and `uv run python deploy/make_env.py` prints them. Never commit `deploy/.env.uat` (it holds the service secrets) or paste those secrets into chat, issues or slides.
 

@@ -1,4 +1,4 @@
-"""Forecast review flow: the Commercial Analytics Analyst runs and submits; the Brand Manager approves, rejects or
+"""Forecast review flow: the Commercial Analyst runs and submits; the Brand Manager approves, rejects or
 returns. Nothing is approved by the system, and the Brand Manager never runs the agent."""
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def test_a_returned_run_can_be_resubmitted_and_a_decided_run_cannot_be_decided_a
 
 def test_a_run_that_was_never_submitted_cannot_be_reviewed():
     rid = run()
-    assert decide(rid, "approved").status_code == 409
+    assert decide(rid, "approved").status_code == 404  # a leader cannot see what was not submitted to them
 
 
 def test_the_analyst_cannot_review():

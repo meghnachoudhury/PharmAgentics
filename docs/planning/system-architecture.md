@@ -123,7 +123,7 @@ Stages 1 and 2 are shared outright, and stage 6 shares its rules. Stages 3 to 7 
 | 4 Investigation | Per lane, Magentic | 4a Triage and investigation: manager, Data Forensics, Driver Investigator | 4b Forecast investigation: manager, Data and Version Forensics, Driver Attributor |
 | 5 Drafting | Per lane | Monday brief: fixed template plus LLM prose with claim tokens | InvestigationReport: headline, attribution table with residual, what to check, caveats; brand-facing UI mock with a contribution waterfall |
 | 6 Verification | Shared rules, lane checks | Tokens resolve; numbers reconcile to the snapshot; wording and HR checks; LLM judge | V = Σc + r within tolerance, run by code; citations resolve; no causal overclaim |
-| 7 Review | Per lane | P1 reviews and edits; P2 signs off; P3 and P4 read | Commercial Analytics Analyst reviews; Brand Manager and Forecasting Manager, with Finance, read |
+| 7 Review | Per lane | P1 reviews and edits; P2 signs off; P3 and P4 read | Commercial Analyst reviews; Brand Manager and Forecasting Manager, with Finance, read |
 
 ### 4a. Briefing investigation loop (B, unchanged)
 
@@ -197,7 +197,7 @@ Where both lanes use one word for different things, this doc qualifies it by lan
 | Eval and case IDs | EV-x.y; cases C-### | FE-xx; cases TC-## | Per lane; never reused across lanes |
 | Failure tags | 12 lowercase tags, from "data misread" to "run error" | 8 uppercase families, from DATA / VERSION to WORKFLOW / GOVERNANCE | Per lane until S10 (Evaluation Pack open item 12) |
 | Answer key | One record per injected event, 7 fields | One record per case, with identifiability fields | Per lane until S10 (Evaluation Pack open item 8) |
-| Analyst persona | P1 Commercial Analyst | CA Commercial Analytics Analyst | Separate personas; not merged |
+| Analyst persona | P1 Commercial Analyst | CA Commercial Analyst | Separate personas; not merged |
 | Brand-lead persona | P3 Brand Director | BM Brand Manager | Separate personas; not merged |
 | Stage 3 name | Competitive intelligence | Variance screen (New) | As written; "surveillance" retired (S8) |
 | Spec 001 | None yet | specs/001-forecast-explanation-v1 | Namespaced per lane in one repo (S12) |
@@ -257,7 +257,7 @@ Each lane is judged by its own users and its own pack. This section only says wh
 | | Briefing | Forecast |
 | :- | :- | :- |
 | Source | Briefing Agent Personas; Evaluation Pack (both Oct 21) | Forecast-Explanation Agent Personas and Evaluation Design (Oct 16) |
-| Personas | P1 Commercial Analyst, P2 Insights Manager, P3 Brand Director, P4 Marketer | CA Commercial Analytics Analyst, BM Brand Manager, FM Forecasting Manager |
+| Personas | P1 Commercial Analyst, P2 Insights Manager, P3 Brand Director, P4 Marketer | CA Commercial Analyst, BM Brand Manager, FM Forecasting Manager |
 | Questions | 24, P1-Q1 to P4-Q6 | 18, CA-Q1 to FM-Q6 |
 | Eval items | 37, EV-1.1 to EV-9.4 | 31, FE-01 to FE-31 |
 | Test cases | Taxonomy of 7 categories; IDs C-### | 12 scenarios, TC-01 to TC-12 (TC-10 to TC-12 proposed) |

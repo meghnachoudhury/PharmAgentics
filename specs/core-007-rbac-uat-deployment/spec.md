@@ -17,7 +17,9 @@ Each lane gets one analyst role and one leader role, so the two views can be tol
 | Lane | Analyst view | Leadership view (executive summary only) |
 | :- | :- | :- |
 | Briefing | P1 Commercial Analyst | P3 Brand Director |
-| Forecast | CA Commercial Analytics Analyst | BM Brand Manager |
+| Forecast | CA Commercial Analyst | BM Brand Manager |
+
+Since 2026-12-10 the Forecast lane also has the Forecasting Manager (FM, `forecast-forecasting`), a second leader beside BM; see fcst-002 FR-024.
 
 P2 (Insights Manager), P4 (Marketer) and FM (Forecasting Manager) get no role.
 
@@ -174,7 +176,7 @@ The owner runs the low-code Briefing build locally on Ollama (`qwen3:4b-instruct
 
 ### User Story 8 - Forecast roles are reserved (Priority: P3)
 
-The Forecast lane's roles are defined now so that the Forecast view can plug in later: the Commercial Analytics Analyst (CA) gets the analyst view and the Brand Manager (BM) the leadership view (executive summary only). No Forecast endpoint is exposed until the Forecast lane provides one. **(Forecast lane; Alvin and Sienna confirm the role-to-view mapping and the leadership summary's contents.)**
+The Forecast lane's roles are defined now so that the Forecast view can plug in later: the Commercial Analyst (CA) gets the analyst view and the Brand Manager (BM) the leadership view (executive summary only). No Forecast endpoint is exposed until the Forecast lane provides one. **(Forecast lane; Alvin and Sienna confirm the role-to-view mapping and the leadership summary's contents.)**
 
 **Why this priority**: Both lanes share one access model, but the Forecast endpoints are not in this repository yet.
 
@@ -203,7 +205,7 @@ The Forecast lane's roles are defined now so that the Forecast view can plug in 
 
 **Roles and views**
 
-- **FR-001**: The system MUST define exactly these roles: Briefing Commercial Analyst (P1), Briefing Brand Director (P3), Forecast Commercial Analytics Analyst (CA), Forecast Brand Manager (BM). P2, P4 and FM MUST have no role. The role-to-permission map MUST live in one versioned file in the repository.
+- **FR-001**: The system MUST define exactly these roles: Briefing Commercial Analyst (P1), Briefing Brand Director (P3), Forecast Commercial Analyst (CA), Forecast Brand Manager (BM). P2, P4 and FM MUST have no role. The role-to-permission map MUST live in one versioned file in the repository.
 - **FR-002**: The system MUST offer two views per lane: the analyst view (answer, claims, evidence items, trace) and the leadership view (executive summary only).
 - **FR-003**: The server MUST decide the view from the authenticated role, and MUST remove evidence items, query text and trace data from every leadership response before it leaves the server.
 - **FR-004**: Analyst roles MAY request the leadership view of a run. Leadership roles MUST be refused the analyst view.

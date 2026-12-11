@@ -1,5 +1,5 @@
 {
-  "_comment": "Role-to-permission map (core-007 FR-001). One role per persona that has a login: P1, P2, P3 and P4 in Briefing, CA and BM in Forecast. Role names match the Keycloak realm roles. `states` are the review states of a brief the role may list and open (brief-005 two-step sign-off); `evaluation` opens the Evaluation page for a Briefing role; the Forecast roles are as before v2 and keep the page (rbac.can_evaluate). Forecast roles: Alvin and Sienna confirm.",
+  "_comment": "Role-to-permission map (core-007 FR-001). One role per persona that has a login: P1, P2, P3 and P4 in Briefing, CA, BM and FM in Forecast. Role names match the Keycloak realm roles. `states` are the review states of a brief the role may list and open (brief-005 two-step sign-off); `evaluation` opens the Evaluation page for a Briefing role; the Forecast roles are as before v2 and keep the page (rbac.can_evaluate). Forecast roles: Alvin and Sienna confirm.",
   "version": "2026-11-27",
   "roles": {
     "briefing-analyst": {
@@ -47,17 +47,25 @@
       "label": "Brand Manager",
       "views": ["leadership"],
       "actions": ["read", "review"]
+    },
+    "forecast-forecasting": {
+      "lane": "forecast",
+      "persona": "FM",
+      "label": "Forecasting Manager",
+      "views": ["leadership"],
+      "actions": ["read", "review"]
     }
   },
   "test_role": {
     "name": "tester",
     "label": "Test view",
-    "_comment": "One test login (uat-tester) that is not a persona. It switches between the analyst view (P1, CA), the Insights Manager view (P2), the leadership view (P3, BM) and the Marketer view (P4), and then has exactly that role's rights. P2 and P4 exist in the Briefing lane only, so the Forecast lane is absent in those two views. It always opens the Evaluation page. Its UAT events and feedback carry test: true.",
+    "_comment": "One test login (uat-tester) that is not a persona. It switches between the analyst view (P1, CA), the Insights Manager view (P2), the leadership view (P3, BM), the Marketer view (P4) and the Forecasting Manager view (FM), and then has exactly that role's rights. P2 and P4 exist in the Briefing lane only and FM in the Forecast lane only, so the other lane is absent in those views. It always opens the Evaluation page. Its UAT events and feedback carry test: true.",
     "views": {
       "analyst": {"briefing": "P1", "forecast": "CA"},
       "insights": {"briefing": "P2"},
       "leadership": {"briefing": "P3", "forecast": "BM"},
-      "marketer": {"briefing": "P4"}
+      "marketer": {"briefing": "P4"},
+      "forecasting": {"forecast": "FM"}
     }
   },
   "lanes": {

@@ -21,7 +21,8 @@ DEMO_ACCOUNTS = {
     "uat-briefing-marketer": "UAT_PASSWORD_BRIEFING_MARKETER",
     "uat-forecast-analyst": "UAT_PASSWORD_FORECAST_ANALYST",
     "uat-forecast-manager": "UAT_PASSWORD_FORECAST_MANAGER",
-    "uat-tester": "UAT_PASSWORD_TESTER",  # test view: switches between the analyst, Insights Manager, leadership and Marketer views
+    "uat-forecast-forecasting": "UAT_PASSWORD_FORECAST_FORECASTING",
+    "uat-tester": "UAT_PASSWORD_TESTER",  # test view: switches between the analyst, Insights Manager, leadership, Marketer and Forecasting Manager views
 }
 
 

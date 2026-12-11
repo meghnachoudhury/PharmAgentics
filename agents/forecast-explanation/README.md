@@ -21,7 +21,7 @@ A model where the language is, code where the math is. The analyst asks in words
 | 9 | Verify: parts plus residual equal the miss; no digit from a model | Code | `write.py` |
 | 10 | Follow-ups: the model picks one operation; code runs it | **Model** (keyword rules without one) | `followup.py` |
 | 11 | Pin findings into a report; the model drafts and revises it on instruction; code checks every version | **Analyst**, **model** | `report.py` |
-| 12 | Submit the report and review it | **Analyst, Brand Manager** | API |
+| 12 | Send the report to the Brand Manager, the Forecasting Manager, or both; each reviews it | **Analyst, Brand Manager, Forecasting Manager** | API (`forecast_review.py`) |
 
 Settings: `FORECAST_AGENT_MODEL` is the language model for steps 1, 8 and 10 (e.g. `ollama:qwen3:4b-instruct-2507-q4_K_M`; `rules` means none). Unset, the app uses local Qwen 3 4B on Ollama when it answers at `OLLAMA_HOST` (`OLLAMA_MODEL`), as in `compose.yaml`, and code only otherwise. A hosted model (e.g. Haiku) is used for every question only when `FORECAST_AGENT_MODEL` names it: the team uses Qwen 3 4B until the designs are set. The Forecast eval commands default to Qwen too. **Trying Haiku (internal):** add `FORECAST_AGENT_MODEL=anthropic:claude-haiku-5-5` to the git-ignored `.env` (with `ANTHROPIC_API_KEY`) or export it before `docker compose up`, then restart the app; remove it to go back to Qwen. Users never see or choose the model. Measured 2026-11-22: Haiku reads 97.5% of the forty paraphrases fully right in about 2 s (Qwen 92.5% in about 10 s, rules 37.5%) and passes every gated check on the golden set at about 11 s a question.
 
@@ -106,9 +106,10 @@ The run never waits for a model: `POST /api/forecast/runs` answers at once with 
 
 Roles come from `src/pharmagentics/api/roles.json`. The server decides the view from the signed-in role.
 
-- The **Commercial Analytics Analyst (CA)** runs the agent, reads the full run, may preview the leadership view, and submits a run for approval.
-- The **Brand Manager (BM)** does not run or submit: the persona document does not assume BM operates the agent. BM reads the leadership view of **submitted** runs and approves, rejects or returns them.
-- Nothing is approved by the system. No new role was added.
+- The **Commercial Analyst (CA)** runs the agent, reads the full run, may preview the leadership view, and submits a run for approval.
+- The **Brand Manager (BM)** and the **Forecasting Manager (FM)** do not run or submit: the persona document does not assume either operates the agent. Each reads the leadership view of what was **sent to them** and approves, rejects or returns it.
+- **Reports go to one or both leaders** (fcst-002 FR-024, `src/pharmagentics/api/forecast_review.py`). On submit the analyst picks the reviewers; the app suggests them from the report's "What to check next" (a forecast-side owner points to FM, a commercial one to BM). Each recipient decides on their own: the report is approved when every recipient approves, returned to the analyst on any return, rejected on any rejection, and a resubmission clears the earlier decisions. Older form runs and reports saved before 2026-12-10 go to the Brand Manager.
+- Nothing is approved by the system.
 
 | Route | Who | What |
 | :- | :- | :- |
@@ -169,7 +170,7 @@ uv run pytest agents/forecast-explanation/tests tests/test_forecast_api.py -q
 $env:PHARMAGENTICS_AUTH = "dev"; uv run uvicorn pharmagentics.api.app:app --port 8080   # then sign in as a Forecast role
 ```
 
-The dev sign-in page lists a stand-in Commercial Analytics Analyst (`forecast-analyst`) and Brand Manager (`forecast-manager`). The lane stays "Coming soon" in the UI until `lanes.forecast.available` is set to `true` in `roles.json`; the routes work for the Forecast roles either way. The root `README.md` and `AGENTS.md` cover the rest of the app.
+The dev sign-in page lists a stand-in Commercial Analyst (`forecast-analyst`) and Brand Manager (`forecast-manager`). The lane stays "Coming soon" in the UI until `lanes.forecast.available` is set to `true` in `roles.json`; the routes work for the Forecast roles either way. The root `README.md` and `AGENTS.md` cover the rest of the app.
 
 ## Not built yet
 

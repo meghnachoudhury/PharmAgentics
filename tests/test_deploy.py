@@ -15,7 +15,7 @@ spec.loader.exec_module(gcp)
 
 ENV = {"PHARMAGENTICS_OIDC_CLIENT_SECRET": "s3cret", "UAT_PASSWORD_BRIEFING_ANALYST": "a", "UAT_PASSWORD_BRIEFING_DIRECTOR": "d",
        "UAT_PASSWORD_BRIEFING_INSIGHTS": "i", "UAT_PASSWORD_BRIEFING_MARKETER": "m",
-       "UAT_PASSWORD_FORECAST_ANALYST": "fa", "UAT_PASSWORD_FORECAST_MANAGER": "fm",
+       "UAT_PASSWORD_FORECAST_ANALYST": "fa", "UAT_PASSWORD_FORECAST_MANAGER": "fm", "UAT_PASSWORD_FORECAST_FORECASTING": "ff",
        "UAT_PASSWORD_TESTER": "t"}
 
 
@@ -31,7 +31,7 @@ def test_realm_in_repo_holds_no_secret_values():
 SHARED_LOGINS = {"uat-briefing-analyst": "UAT_PASSWORD_BRIEFING_ANALYST", "uat-briefing-insights": "UAT_PASSWORD_BRIEFING_INSIGHTS",
                  "uat-briefing-director": "UAT_PASSWORD_BRIEFING_DIRECTOR", "uat-briefing-marketer": "UAT_PASSWORD_BRIEFING_MARKETER",
                  "uat-forecast-analyst": "UAT_PASSWORD_FORECAST_ANALYST", "uat-forecast-manager": "UAT_PASSWORD_FORECAST_MANAGER",
-                 "uat-tester": "UAT_PASSWORD_TESTER"}
+                 "uat-forecast-forecasting": "UAT_PASSWORD_FORECAST_FORECASTING", "uat-tester": "UAT_PASSWORD_TESTER"}
 
 
 def test_versioned_demo_credentials_contain_only_the_shared_uat_passwords():
@@ -51,18 +51,19 @@ def test_each_shared_password_belongs_to_its_realm_account():
         assert users[account]["credentials"][0]["value"] == "${" + key + "}"
 
 
-def test_the_realm_has_exactly_the_seven_uat_logins_with_their_roles_and_brand_grants():
-    """Session 2026-11-27: four Briefing logins, two Forecast logins and the tester. Every Briefing login and the tester hold
-    both brands; Forecast logins keep BXA only. The two multibrand logins are gone (per-user grants are tested with fabricated principals)."""
+def test_the_realm_has_exactly_the_eight_uat_logins_with_their_roles_and_brand_grants():
+    """Four Briefing logins (Session 2026-11-27), three Forecast logins (the Forecasting Manager since 2026-12-10, fcst-002
+    FR-024) and the tester. Every login holds both brands (Forecast since Lipidara's series, 2026-12-09). The two
+    multibrand logins are gone (per-user grants are tested with fabricated principals)."""
     realm = json.loads((ROOT / "deploy" / "keycloak" / "realm-pharmagentics.json").read_text(encoding="utf-8"))
     users = {u["username"]: u for u in realm["users"]}
-    assert set(users) == set(SHARED_LOGINS) and len(users) == 7
+    assert set(users) == set(SHARED_LOGINS) and len(users) == 8
     both = ["brand-bxa", "brand-bxc"]
     assert {n: u["realmRoles"] for n, u in users.items()} == {
         "uat-briefing-analyst": ["briefing-analyst", *both], "uat-briefing-insights": ["briefing-insights", *both],
         "uat-briefing-director": ["briefing-director", *both], "uat-briefing-marketer": ["briefing-marketer", *both],
         "uat-forecast-analyst": ["forecast-analyst", "brand-bxa", "brand-bxc"], "uat-forecast-manager": ["forecast-manager", "brand-bxa", "brand-bxc"],
-        "uat-tester": ["tester", *both]}
+        "uat-forecast-forecasting": ["forecast-forecasting", *both], "uat-tester": ["tester", *both]}
 
 
 def test_the_stand_in_logins_mirror_the_realm_grants():

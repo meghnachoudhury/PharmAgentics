@@ -242,7 +242,7 @@ export type LaneRole = {
   actions: string[]
   available: boolean
 }
-export type ViewAs = "analyst" | "insights" | "leadership" | "marketer"
+export type ViewAs = "analyst" | "insights" | "leadership" | "marketer" | "forecasting"
 // tester: the test login, which switches between the analyst (P1, CA), Insights Manager (P2), leadership (P3, BM) and Marketer (P4) roles (view_as).
 export type Me = { name: string; username?: string;  // username: the sign-in name, shown when /api/me sends it
    auth_mode: "oidc" | "dev"; brand_ids: string[]; lanes: { briefing?: LaneRole; forecast?: LaneRole }; evaluation?: boolean; tester?: boolean; view_as?: ViewAs | null }

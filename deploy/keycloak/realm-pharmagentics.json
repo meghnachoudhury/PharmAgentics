@@ -23,11 +23,12 @@
       {"name": "briefing-insights", "description": "P2 Insights Manager: reads the analyst view of briefings sent for sign-off, signs them off or returns them (brief-005)"},
       {"name": "briefing-director", "description": "P3 Brand Director: leadership view of signed-off briefings only (core-007)"},
       {"name": "briefing-marketer", "description": "P4 Marketer: leadership view of signed-off briefings only; content of its own comes later (brief-005)"},
-      {"name": "forecast-analyst", "description": "CA Commercial Analyst: reserved; Alvin and Sienna confirm (core-007)"},
-      {"name": "forecast-manager", "description": "BM Brand Manager: reserved; Alvin and Sienna confirm (core-007)"},
+      {"name": "forecast-analyst", "description": "CA Commercial Analyst: runs Forecast questions and sends reports for review (fcst-002)"},
+      {"name": "forecast-manager", "description": "BM Brand Manager: leadership view of Forecast reports sent to them; approves, returns or rejects (fcst-002)"},
+      {"name": "forecast-forecasting", "description": "FM Forecasting Manager: leadership view of Forecast reports sent to them; approves, returns or rejects (fcst-002 FR-024)"},
       {"name": "brand-bxa", "description": "Account grant for the Cardiovela (BXA) workspace"},
       {"name": "brand-bxc", "description": "Account grant for the Lipidara (BXC) workspace"},
-      {"name": "tester", "description": "Test view: switches between the analyst (P1, CA), Insights Manager (P2), leadership (P3, BM) and Marketer (P4) roles; not a persona"}
+      {"name": "tester", "description": "Test view: switches between the analyst (P1, CA), Insights Manager (P2), leadership (P3, BM), Marketer (P4) and Forecasting Manager (FM) roles; not a persona"}
     ]
   },
   "clients": [
@@ -126,6 +127,15 @@
       "emailVerified": true,
       "credentials": [{"type": "password", "value": "${UAT_PASSWORD_FORECAST_MANAGER}", "temporary": false}],
       "realmRoles": ["forecast-manager", "brand-bxa", "brand-bxc"]
+    },
+    {
+      "username": "uat-forecast-forecasting",
+      "enabled": true,
+      "firstName": "Farah",
+      "email": "uat-forecast-forecasting@pharmagentics.test",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "${UAT_PASSWORD_FORECAST_FORECASTING}", "temporary": false}],
+      "realmRoles": ["forecast-forecasting", "brand-bxa", "brand-bxc"]
     },
     {
       "username": "uat-tester",

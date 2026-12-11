@@ -28,6 +28,7 @@
     "briefing-director": "proprietary",
     "briefing-marketer": "proprietary",
     "forecast-analyst": "confidential",
-    "forecast-manager": "proprietary"
+    "forecast-manager": "proprietary",
+    "forecast-forecasting": "proprietary"
   }
 }

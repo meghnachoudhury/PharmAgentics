@@ -321,7 +321,8 @@ def uat(c: Ctx) -> None:
 
 
 DEV_LOGIN = {"briefing-analyst": "dev-analyst", "briefing-insights": "dev-insights", "briefing-director": "dev-director",
-             "briefing-marketer": "dev-marketer", "forecast-analyst": "dev-forecast-analyst", "forecast-manager": "dev-forecast-manager"}
+             "briefing-marketer": "dev-marketer", "forecast-analyst": "dev-forecast-analyst", "forecast-manager": "dev-forecast-manager",
+             "forecast-forecasting": "dev-forecast-forecasting"}
 
 
 def mirror(c: Ctx) -> Path:

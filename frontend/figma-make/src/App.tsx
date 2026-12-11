@@ -31,7 +31,7 @@ import {
 } from "./agent/briefingApi"
 import {
   addReportRun, askFollowup, askForecast, forecastContext, createReport, draftReport, listReports, openReport, pinFollowup,
-  removeReportRun, restoreReportVersion, reviewReport, submitReport, unpinFollowup, type ReportSummary, type ReportView, forecastScope, listForecasts, openForecast, reviewForecast, submitForecast,
+  removeReportRun, restoreReportVersion, reviewReport, submitReport, unpinFollowup, type ReportSummary, type ReportView, type Recipient, type Reviewer, forecastScope, listForecasts, openForecast, reviewForecast, submitForecast,
   type ForecastContext, type ForecastEngine, type ForecastRun, type ForecastScope, type ForecastSummary,
 } from "./agent/forecastApi"
 
@@ -126,10 +126,11 @@ function EvidenceDrawer({result, selectedId, onClose, flagged = [], marking}: {r
   </div>
 }
 
-// The test login switches between the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM) and the
-// Marketer (P4). P2 and P4 exist in Briefing only, so Forecast drops out in those two views.
+// The test login switches between the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM), the
+// Marketer (P4) and the Forecasting Manager (FM). P2 and P4 exist in Briefing only and FM in Forecast only, so the other
+// lane drops out in those views.
 // The page reloads after a switch: which app and which Forecast view to show are decided once, from /api/me.
-const VIEW_CHOICES: readonly (readonly [ViewAs, string])[] = [["analyst", "Analyst"], ["insights", "Insights Manager"], ["leadership", "Leadership"], ["marketer", "Marketer"]]
+const VIEW_CHOICES: readonly (readonly [ViewAs, string])[] = [["analyst", "Analyst"], ["insights", "Insights Manager"], ["leadership", "Leadership"], ["marketer", "Marketer"], ["forecasting", "Forecasting Manager"]]
 function ViewAsSwitch({me}: {me: Me}) {
   const [busy,setBusy] = useState(false)
   const change = async (view: string) => {
@@ -151,7 +152,7 @@ function ViewAsSwitch({me}: {me: Me}) {
 // The avatar's colour, down the rainbow by seniority (Michael, 2026-11-27): 1 Brand Director, 2 Brand Manager, 3 Insights
 // Manager, 4 Marketer, 5 Commercial Analyst (either lane), 6 the test login; 0 no role. Someone in two lanes takes the
 // more senior. The roles are the API's (roles.json).
-const SENIORITY = [["briefing-director"], ["forecast-manager"], ["briefing-insights"], ["briefing-marketer"], ["briefing-analyst", "forecast-analyst"]]
+const SENIORITY = [["briefing-director"], ["forecast-manager", "forecast-forecasting"], ["briefing-insights"], ["briefing-marketer"], ["briefing-analyst", "forecast-analyst"]]
 function seniority(me: Me): number {
   if (me.tester) return 6
   const held = (["briefing", "forecast"] as const).flatMap(l => me.lanes[l] ? [me.lanes[l]!.role] : [])
@@ -227,12 +228,33 @@ function formatNumber(value: number | null | undefined): string {
 }
 
 function forecastReviewLabel(status: string): string {
-  if (status === "not_submitted") return "Draft — submit to Brand Manager"
+  if (status === "not_submitted") return "Draft — not submitted"
   if (status === "pending_review") return "Awaiting Brand Manager approval"
   if (status === "approved") return "Approved"
   if (status === "returned") return "Returned — revise and resubmit"
   if (status === "rejected") return "Not approved"
   return status.replace(/_/g, " ")
+}
+
+// A Forecast report goes to the Brand Manager, the Forecasting Manager, or both, and each decides on their own (fcst-002
+// FR-024): the status line names who it waits for and who has approved.
+const REVIEWER_LABEL: Record<Reviewer, string> = { BM: "Brand Manager", FM: "Forecasting Manager" }
+const REVIEWER_ROLE: Record<Reviewer, string> = { BM: "Acts on the commercial side: the drivers, the response, who checks what.",
+  FM: "Owns the forecast: the miss against the locked version, the assumptions, Finance." }
+const REVIEWERS: Reviewer[] = ["BM", "FM"]
+const theReviewers = (ps: Reviewer[]) => ps.map(p => `the ${REVIEWER_LABEL[p]}`).join(" and ")
+function reportReviewLabel(status: string, recipients?: Recipient[]): string {
+  const rs = recipients ?? [], who = (f: (r: Recipient) => boolean) => rs.filter(f).map(r => r.persona)
+  if (status === "pending_review" && rs.length) {
+    const approved = who(r => r.decision === "approved")
+    return `Awaiting ${theReviewers(who(r => !r.decision))}${approved.length ? ` · approved by ${theReviewers(approved)}` : ""}`
+  }
+  if (status === "approved" && rs.length) return `Approved by ${theReviewers(rs.map(r => r.persona))}`
+  if (status === "returned" || status === "rejected") {
+    const by = who(r => r.decision === status)
+    if (by.length) return `${status === "returned" ? "Returned" : "Not approved"} by ${theReviewers(by)}${status === "returned" ? " — revise and resubmit" : ""}`
+  }
+  return forecastReviewLabel(status)
 }
 
 // A status tag: a word in an outline (with a check mark when it means approved), never a filled coloured pill.
@@ -339,6 +361,7 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
   const [addRun,setAddRun] = useState("")
   const [instruction,setInstruction] = useState("")
   const [note,setNote] = useState("")
+  const [sendTo,setSendTo] = useState<Reviewer[] | null>(null)  // null: the suggestion (or, on a resubmission, the same reviewers)
   const [preview,setPreview] = useState(false)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState<string | null>(null)
@@ -353,13 +376,14 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
   // The report follows its pins: when they changed, it redrafts by itself (once per change).
   useEffect(()=>{ if (!r || !editable || drafting || !r.stale) return; const key = `${r.version}:${(r.findings ?? []).map(f=>f.id).join(",")}`; if (autoDrafted.current === key) return; autoDrafted.current = key; void act(()=>draftReport(id)) }, [r?.stale, r?.version, drafting, editable])
   if (!r) return <div className="space-y-3"><button className="flex items-center gap-1.5 text-sm text-primaryink hover:underline" onClick={onBack}><Icon name="back" className="h-4 w-4"/>All reports</button>{error ? <Notice tone="error" role="alert">{error}</Notice> : <ListSkeleton/>}</div>
+  const sendTo_: Reviewer[] = sendTo ?? (r.review_status === "returned" && r.recipients?.length ? r.recipients.map(x=>x.persona) : r.suggested?.recipients ?? ["BM"])
   const unpin = async (runId: string, fid?: string) => { if (!fid) return; setBusy(true); setError(null); try { await unpinFollowup(runId, fid); setR(await openReport(id)) } catch(e) { setError(message(e)) } finally { setBusy(false) } }
   const reportPane = <div className="min-w-0 space-y-4">
     <article className="pa-panel rounded-xl border border-rule bg-sheet p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted"><span>{forecastReviewLabel(r.review_status)}{r.version ? ` · version ${r.version}` : ""}{r.author ? ` · ${r.author === "model" ? "drafted by the model" : r.author === "code" ? "assembled by code" : "edited"}` : ""}</span><ClassLabel tab={analyst && !preview ? "forecast.view.analyst" : "forecast.view.leadership"}/></div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-muted"><span>{reportReviewLabel(r.review_status, r.recipients)}{r.version ? ` · version ${r.version}` : ""}{r.author ? ` · ${r.author === "model" ? "drafted by the model" : r.author === "code" ? "assembled by code" : "edited"}` : ""}</span><ClassLabel tab={analyst && !preview ? "forecast.view.analyst" : "forecast.view.leadership"}/></div>
       <h2 className="mt-2 text-2xl">{r.title}</h2>
       {!!r.sources.length && <p className="mt-1 text-xs text-muted">From: {r.sources.map(s=>s.scope).join(" · ")}</p>}
-      {r.review_note && <Notice tone="warn" title="Brand Manager review note" className="mt-3">{r.review_note}</Notice>}
+      {r.review_note && <Notice tone="warn" title="Review note" className="mt-3">{r.review_note}</Notice>}
     </article>
     {drafting && <div role="status" className="rounded-xl border border-rule bg-paper px-5 py-4 text-sm text-ink">{r.job?.step ?? "Drafting"}<span aria-hidden="true"> · {draftSecs} s</span>. Code places every figure, table and chart and checks each paragraph before it appears.{r.model?.startsWith("ollama:") ? " A local model takes a minute or two." : ""}</div>}
     {r.job?.status === "failed" && r.job.message && <Notice tone="error" role="alert">{r.job.message} The last good version is kept.</Notice>}
@@ -373,9 +397,15 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
         <button type="submit" disabled={busy || drafting || !instruction.trim()} className={BTN2}>Revise</button>
       </form> : <p className="text-sm text-muted">Code drafts this report from what is pinned. To change what it covers, pin or unpin findings on the question; the report redrafts itself.</p>}
       {!!r.versions?.length && <details><summary className="cursor-pointer text-xs text-muted">Versions ({r.versions.length})</summary><ol className="mt-2 space-y-1 text-xs">{[...r.versions].reverse().map(v=><li key={v.n} className="flex flex-wrap items-baseline justify-between gap-2"><span><span className="tabular-nums">{v.n}</span> · {v.author} · {v.instruction ?? "first draft"}</span>{v.n !== r.version && <button type="button" disabled={busy || drafting} onClick={()=>void act(()=>restoreReportVersion(id, v.n))} className="text-primaryink hover:underline">Restore</button>}</li>)}</ol></details>}
-      <div className="flex justify-end border-t border-rule pt-4"><button type="button" disabled={busy || drafting || !r.version || !!r.stale} onClick={()=>void act(()=>submitReport(id))} className={BTN}>Submit to Brand Manager</button></div>
+      <fieldset disabled={busy || drafting} className="border-t border-rule pt-4">
+        <legend className="text-sm font-semibold">Send for review</legend>
+        <p className="mt-0.5 text-xs text-muted">Each reviewer approves, returns or rejects on their own; the report is approved once every one of them approves.</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">{REVIEWERS.map(p=><label key={p} className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-rule p-3 text-sm"><input type="checkbox" checked={sendTo_.includes(p)} onChange={e=>setSendTo(REVIEWERS.filter(x=>x === p ? e.target.checked : sendTo_.includes(x)))} className="mt-1 h-4 w-4"/><span><span className="block font-medium">{REVIEWER_LABEL[p]}</span><span className="block text-xs text-muted">{r.suggested?.reasons[p] ? `Suggested: ${r.suggested.reasons[p]}.` : REVIEWER_ROLE[p]}</span></span></label>)}</div>
+        <div className="mt-3 flex justify-end"><button type="button" disabled={busy || drafting || !r.version || !!r.stale || !sendTo_.length} onClick={()=>void act(()=>submitReport(id, sendTo_))} className={BTN}>{sendTo_.length ? `Submit to ${theReviewers(sendTo_)}` : "Choose who reviews it"}</button></div>
+      </fieldset>
     </section>}
-    {!analyst && r.review_status === "pending_review" && <section className={`${PANEL} p-5`}>
+    {!analyst && r.review_status === "pending_review" && !r.awaits_you && <p className="text-sm text-muted">You have decided on this version. {reportReviewLabel(r.review_status, r.recipients)}.</p>}
+    {!analyst && r.awaits_you && <section className={`${PANEL} p-5`}>
       <label className={LABEL}>Review note (needed to return or reject)<textarea value={note} onChange={e=>setNote(e.target.value)} className={`${FIELD} mt-0.5`} rows={3}/></label>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button disabled={busy || !note.trim()} onClick={()=>void act(()=>reviewReport(id, "rejected", note))} className={BTN2}>Reject</button>
@@ -410,8 +440,8 @@ function ReportEditor({id, analyst, canPreview, onBack, onOpenRun}: {id: string,
 
 // Your reports (Michael, 2026-11-27), laid out as the Weekly briefing's Your briefings: approved (what leadership
 // sees) on top, then what needs you, then what is with the other side of the review; rejected items fold away. Both
-// things the Brand Manager reviews are here, as they were before: reports, and question runs (each row says which).
-// The analyst's "needs you" is what came back and drafts; the Brand Manager's is what waits for their review.
+// things a reviewer sees are here: reports, and older form runs (each row says which). The analyst's "needs you" is
+// what came back and drafts; a reviewer's (Brand Manager or Forecasting Manager) is what waits for their own decision.
 function ForecastReports({me, onOpenRun, onEditing, onShowing}: {me: Me, onOpenRun: (runId: string) => void, onEditing?: (open: boolean) => void, onShowing?: (key: string | null) => void}) {
   const r = me.lanes.forecast
   const analyst = !!r?.actions.includes("run")
@@ -432,21 +462,25 @@ function ForecastReports({me, onOpenRun, onEditing, onShowing}: {me: Me, onOpenR
   const rows = all.items
   type Entry = {key: string, title: string, line: ReactNode, open: () => void}
   const report = (x: ReportSummary): Entry => ({key: `r${x.id}`, title: x.title, open: ()=>pageChange(()=>setOpen(x.id)),
-    line: <>{x.review_status === "approved" && all.isNew(x) && <><span className="font-semibold text-primaryink">New</span> · </>}Report · {x.findings} pinned item{x.findings === 1 ? "" : "s"}{x.version ? ` · version ${x.version}` : ""} · {forecastReviewLabel(x.review_status)}</>})
+    line: <>{x.review_status === "approved" && all.isNew(x) && <><span className="font-semibold text-primaryink">New</span> · </>}Report · {x.findings} pinned item{x.findings === 1 ? "" : "s"}{x.version ? ` · version ${x.version}` : ""} · {reportReviewLabel(x.review_status, x.recipients)}</>})
   const run = (x: ForecastSummary): Entry => ({key: `q${x.forecast_run_id}`, title: x.question ?? x.headline, open: ()=>onOpenRun(x.forecast_run_id),
     line: x.job_status === "running" ? "Question · investigating…" : <>Question · {labelTerritory(x.territory_id)} · miss {formatNumber(x.variance_trx)} TRx · {forecastReviewLabel(x.review_status)}</>})
   const of = (...states: string[]) => [...(rows ?? []).filter(x=>states.includes(x.review_status)).map(report), ...(runs ?? []).filter(x=>states.includes(x.review_status)).map(run)]
-  const needs = analyst ? [...of("returned"), ...of("not_submitted")] : of("pending_review")
-  const other = analyst ? of("pending_review") : of("returned")
+  // A leader's "needs you" is what waits for their own decision; a report they decided that still waits for the other
+  // reviewer, or that went back to the analyst, is with others.
+  const pending = (rows ?? []).filter(x=>x.review_status === "pending_review")
+  const pendingRuns = (runs ?? []).filter(x=>x.review_status === "pending_review").map(run)
+  const needs = analyst ? [...of("returned"), ...of("not_submitted")] : [...pending.filter(x=>x.awaits_you).map(report), ...pendingRuns]
+  const other = analyst ? of("pending_review") : [...pending.filter(x=>!x.awaits_you).map(report), ...of("returned")]
   const rejected = of("rejected")
   const list = (xs: Entry[]) => <ul className={`${PANEL} pa-stagger mt-2 divide-y divide-rule`}>{xs.map(x=><li key={x.key}><button onClick={x.open} className="group flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left transition-colors hover:bg-paper/60"><span className="min-w-0"><span className="block text-sm">{x.title}</span><span className="mt-0.5 block text-xs text-muted tabular-nums">{x.line}</span></span><Icon name="chevronRight" className="h-4 w-4 shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primaryink"/></button></li>)}</ul>
   const part = (title: string, xs: Entry[], empty: string, note?: string) => <section><h3 className="text-sm font-semibold">{title}</h3>{note && <p className="mt-0.5 text-xs text-muted">{note}</p>}{rows === null || runs === null ? <div className="mt-2"><ListSkeleton/></div> : xs.length ? list(xs) : <p className="mt-2 text-sm text-muted">{empty}</p>}</section>
   return <div className="space-y-8">
     {all.error && <Notice tone="error" role="alert">{all.error}</Notice>}
-    {analyst && <p className="text-sm text-muted">A report starts from a question: investigate it under New explanation, pin the follow-ups you want, then choose Create report. It is drafted from everything pinned and redrafts when the pins change; code checks every number before the Brand Manager sees it.</p>}
-    {part("Approved", of("approved"), "Nothing approved yet. Reports and questions appear here once the Brand Manager approves them.", "What leadership sees: reports and questions the Brand Manager approved.")}
+    {analyst && <p className="text-sm text-muted">A report starts from a question: investigate it under New explanation, pin the follow-ups you want, then choose Create report. It is drafted from everything pinned and redrafts when the pins change; code checks every number before a reviewer sees it. You send it to the Brand Manager, the Forecasting Manager, or both.</p>}
+    {part("Approved", of("approved"), "Nothing approved yet. Reports and questions appear here once every reviewer approves them.", "What leadership sees: reports and questions their reviewers approved.")}
     {part("Needs you", needs, analyst ? "Nothing needs you. A question you investigate or a report you create stays here until you submit it." : "Nothing is waiting for your review.")}
-    {part(analyst ? "With the reviewer" : "With the analyst", other, analyst ? "Nothing is waiting for approval." : "Nothing is back with the analyst.")}
+    {part(analyst ? "With the reviewers" : "With others", other, analyst ? "Nothing is waiting for approval." : "Nothing is waiting on the analyst or the other reviewer.")}
     {!!rejected.length && <details className={`${PANEL} p-5`}><summary className="cursor-pointer text-sm font-semibold">Rejected ({rejected.length})</summary>{list(rejected)}</details>}
   </div>
 }
@@ -783,7 +817,7 @@ const readOpen = () => { try { return window.localStorage.getItem(OPEN_KEY) === 
 // Recents in the open sidebar (Michael, 2026-11-27, as in Claude's web app): the last few things this role works on,
 // newest change first, from the lists it can already open (no new endpoint, no change to who sees what). The analyst:
 // their own briefs; the Insights Manager: briefs sent for sign-off; the Director and the Marketer: signed-off briefs;
-// the Forecast analyst: their questions and reports; the Brand Manager: what waits for review. A dot marks what waits
+// the Forecast analyst: their questions and reports; the Brand Manager and the Forecasting Manager: what was sent to them. A dot marks what waits
 // on this person; the status is in the hover text. Each opens in its workspace; View all opens the whole list.
 const RECENTS = 6
 type RecentKind = "brief" | "run" | "report"
@@ -809,8 +843,8 @@ async function loadRecents(me: Me): Promise<RecentRow[]> {
       ...runs.filter(x => x.job_status !== "failed").map(x => ({key: `q${x.forecast_run_id}`, kind: "run" as const, id: x.forecast_run_id, title: x.question ?? x.headline,
         tip: `Question · ${labelTerritory(x.territory_id)} · ${x.job_status === "running" ? "investigating" : forecastReviewLabel(x.review_status)}`,
         at: newest(x.created_at, x.reviewed_at), dot: analyst ? x.review_status === "returned" : x.review_status === "pending_review"})),
-      ...reports.map(x => ({key: `r${x.id}`, kind: "report" as const, id: x.id, title: x.title, tip: `Report · ${forecastReviewLabel(x.review_status)}`,
-        at: newest(x.created_at, x.reviewed_at), dot: analyst ? x.review_status === "returned" : x.review_status === "pending_review"}))]))
+      ...reports.map(x => ({key: `r${x.id}`, kind: "report" as const, id: x.id, title: x.title, tip: `Report · ${reportReviewLabel(x.review_status, x.recipients)}`,
+        at: newest(x.created_at, x.reviewed_at), dot: analyst ? x.review_status === "returned" : !!x.awaits_you}))]))
   }
   const all = (await Promise.allSettled(jobs)).flatMap(r => r.status === "fulfilled" ? r.value : [])
   return all.sort((x, y) => y.at.localeCompare(x.at)).slice(0, RECENTS)

@@ -208,7 +208,7 @@ Magdalena runs promotion with the budget P3 sets and reads the brief after P2 si
   - **Eval items** EV-7.3, EV-9.1.
 # **Part B. Forecast-Explanation Agent personas**
 The Forecast agent starts from a flagged miss: signed variance V = A − F, actual TRx minus the locked 4-week-ahead forecast, for BXA by territory or NATIONAL. Before Metacora launched, the national forecast ran close to actuals (−0.6% over 72 weeks). From March 2026 it ran 5% to 14% high, so most stories below sit in that stretch.
-## **CA · Commercial Analytics Analyst**
+## **CA · Commercial Analyst**
 The analyst runs and validates the investigation and reviews it before anyone else sees it. These stories test whether the miss is real, where it is, and whether every figure can be checked.
 ### **CA-Q1 · Is the deviation reliable, or a data issue?**
 *As the analyst, I want invalid actuals caught before any driver is named, so that I never explain a miss the data invented.*

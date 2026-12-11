@@ -4,8 +4,9 @@ Who may do what (the personas do not assume the Brand Manager operates the agent
 
 - The Commercial Analyst (CA) runs the agent, reads the full run (seven stages, report, evidence), may
   preview the leadership view, and submits a run for approval.
-- The Brand Manager (BM) cannot run or submit. BM reads the leadership view (an executive summary with no evidence
-  or trace) of submitted runs and approves, rejects or returns them, with a note for a rejection or a return.
+- The Brand Manager (BM) and the Forecasting Manager (FM) cannot run or submit. Each reads the leadership view (an
+  executive summary with no evidence or trace) of what was sent to them and approves, rejects or returns it, with a
+  note for a rejection or a return. The analyst sends each report to one or both (forecast_review, fcst-002 FR-024).
 - Nothing is approved by the system. A run is ``not_submitted`` until the CA submits it.
 
 The engine and model are fixed by the server (FEAGENT_MODE, default "stub", which uses no language model); a caller
@@ -26,7 +27,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from pharmagentics.tools.brands import FORECAST_BRANDS, PRODUCTS
 
-from . import brand_access, forecast_store, rbac, service, store, views
+from . import brand_access, forecast_review, forecast_store, rbac, service, store, views
 
 FORECAST_BRAND = FORECAST_BRANDS[0]  # the brand new runs are about; saved runs keep their own brand_id
 from .schemas import ForecastAsk, ForecastFollowup, ForecastReview, ForecastRunRequest
@@ -613,8 +614,9 @@ def _record(run_id: str, p: rbac.Principal) -> dict:
 
 
 def _visible(role: rbac.Role, record: dict) -> bool:
-    """The CA sees every run. A reader without the run action sees only what has been submitted."""
-    return "run" in role.actions or record["review_status"] != forecast_store.NOT_SUBMITTED
+    """The CA sees every run. A leader sees only what was submitted to them: a form run goes to the Brand Manager
+    (questions are sent through their reports, forecast_review)."""
+    return forecast_review.addressed_to(role, record)
 
 
 @router.post("/runs")
@@ -692,11 +694,12 @@ def submit(run_id: str, response: Response, who=Forecast) -> dict:
 
 @router.post("/runs/{run_id}/review")
 def review(run_id: str, decision: ForecastReview, response: Response, who=Forecast) -> dict:
-    """The Brand Manager approves, rejects or returns a submitted run."""
+    """The Brand Manager approves, rejects or returns a submitted form run (reports have their own review)."""
     _no_store(response)
     p, role = who
     rbac.allow(role, "review")
-    _record(run_id, p)
+    if not _visible(role, _record(run_id, p)):
+        raise HTTPException(status_code=404, detail="No such Forecast run.")
     if decision.decision in ("rejected", "returned") and not decision.note:
         word = "rejection" if decision.decision == "rejected" else "return"
         raise HTTPException(status_code=422, detail=f"A {word} needs a note.")

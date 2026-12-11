@@ -8,8 +8,9 @@ One app image (Meghna's UI and the Briefing API on one origin, scripted engine o
 | `briefing-insights` | P2 Insights Manager | The Overview (to inspect, not to start a brief); the analyst's full view of briefs sent for sign-off, read-only (evidence, SQL, triage plan, agent timeline); **signs off** or **returns** them (a comment is required; single claims can be flagged). Does not run briefs |
 | `briefing-director` | P3 Brand Director | Executive summary only, of signed-off briefs |
 | `briefing-marketer` | P4 Marketer | The same executive summary as P3 for now (no evidence, no SQL), of signed-off briefs; marketer-specific content comes later |
-| `forecast-analyst` | CA Commercial Analytics Analyst | "Not available yet" (reserved; Alvin and Sienna confirm) |
-| `forecast-manager` | BM Brand Manager | "Not available yet" (reserved; Alvin and Sienna confirm) |
+| `forecast-analyst` | CA Commercial Analyst | Asks Forecast questions, pins findings, drafts reports and sends each to the Brand Manager, the Forecasting Manager, or both |
+| `forecast-manager` | BM Brand Manager | Leadership view of the Forecast reports sent to them; approves, returns or rejects (fcst-002 FR-024) |
+| `forecast-forecasting` | FM Forecasting Manager | Leadership view of the Forecast reports sent to them; approves, returns or rejects (fcst-002 FR-024) |
 
 The role-to-permission map is [`src/pharmagentics/api/roles.json`](../src/pharmagentics/api/roles.json); the realm (roles, client, UAT accounts) is [`keycloak/realm-pharmagentics.json`](keycloak/realm-pharmagentics.json), with every password and secret as a `${PLACEHOLDER}`.
 
@@ -28,13 +29,14 @@ Open http://localhost:8080 and sign in with one of the seven shared logins below
 | `uat-briefing-insights` | Insights Manager (P2) | `UAT_PASSWORD_BRIEFING_INSIGHTS` |
 | `uat-briefing-director` | Brand Director (P3) | `UAT_PASSWORD_BRIEFING_DIRECTOR` |
 | `uat-briefing-marketer` | Marketer (P4) | `UAT_PASSWORD_BRIEFING_MARKETER` |
-| `uat-forecast-analyst` | Commercial Analytics Analyst (CA) | `UAT_PASSWORD_FORECAST_ANALYST` |
+| `uat-forecast-analyst` | Commercial Analyst (CA) | `UAT_PASSWORD_FORECAST_ANALYST` |
 | `uat-forecast-manager` | Brand Manager (BM) | `UAT_PASSWORD_FORECAST_MANAGER` |
-| `uat-tester` | Test view: realm role `tester`. Switches ("View as") between the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM) and the Marketer (P4); Forecast drops out in the P2 and P4 views; `dev-tester` in development | `UAT_PASSWORD_TESTER` |
+| `uat-forecast-forecasting` | Forecasting Manager (FM) | `UAT_PASSWORD_FORECAST_FORECASTING` |
+| `uat-tester` | Test view: realm role `tester`. Switches ("View as") between the analyst roles (P1, CA), the Insights Manager (P2), the leadership roles (P3, BM), the Marketer (P4) and the Forecasting Manager (FM); Forecast drops out in the P2 and P4 views and Briefing in the FM view; `dev-tester` in development | `UAT_PASSWORD_TESTER` |
 
-Brand grants (core-010): the four Briefing logins and `uat-tester` hold `brand-bxa` and `brand-bxc`; the two Forecast logins hold `brand-bxa` only (Forecast is BXA-only). The dev stand-ins mirror this: `dev-analyst`, `dev-insights`, `dev-director`, `dev-marketer`, `dev-forecast-analyst`, `dev-forecast-manager`, `dev-tester`.
+Brand grants (core-010): the four Briefing logins and `uat-tester` hold `brand-bxa` and `brand-bxc`; the three Forecast logins hold both too (Lipidara has a forecast series since 2026-12-09). The dev stand-ins mirror this: `dev-analyst`, `dev-insights`, `dev-director`, `dev-marketer`, `dev-forecast-analyst`, `dev-forecast-manager`, `dev-forecast-forecasting`, `dev-tester`.
 
-**Two-step sign-off (brief-005).** P1 reviews and clicks **Send for sign-off**; P2 **signs off** or **returns** the brief with a comment (and flags on single claims); only a signed-off brief reaches P3 and P4, and a signed-off brief is frozen. A brief approved before sign-off existed counts as signed off, so no list empties; stored records are never rewritten. The sign-off queue is `GET /api/briefing/queue`; the decisions are `POST /api/briefing/{id}/review` (P1: `sent` or `rejected`) and `POST /api/briefing/{id}/signoff` (P2: `signed_off` or `returned`). The **Evaluation page** is closed to P3 and P4 (the server answers 403); the Forecast lane keeps it for CA and BM as before.
+**Two-step sign-off (brief-005).** P1 reviews and clicks **Send for sign-off**; P2 **signs off** or **returns** the brief with a comment (and flags on single claims); only a signed-off brief reaches P3 and P4, and a signed-off brief is frozen. A brief approved before sign-off existed counts as signed off, so no list empties; stored records are never rewritten. The sign-off queue is `GET /api/briefing/queue`; the decisions are `POST /api/briefing/{id}/review` (P1: `sent` or `rejected`) and `POST /api/briefing/{id}/signoff` (P2: `signed_off` or `returned`). The **Evaluation page** is closed to P3 and P4 (the server answers 403); the Forecast lane keeps it for CA, BM and FM.
 
 Without Keycloak: `docker run --rm -p 8080:8080 -e PHARMAGENTICS_AUTH=dev pharmagentics:uat` gives a page of stand-in identities, one per role. Dev sign-in refuses to start on Cloud Run.
 

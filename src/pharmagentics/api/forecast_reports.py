@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pharmagentics.tools.brands import FORECAST_BRANDS, PRODUCTS
 
-from . import brand_access, forecast_store, rbac, store
+from . import brand_access, forecast_review, forecast_store, rbac, store
 from .store import _dump, backend, now
 
 log = logging.getLogger("pharmagentics.forecast.reports")
@@ -44,6 +44,11 @@ class Source(BaseModel):
 class Draft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     instruction: str | None = Field(default=None, max_length=500)
+
+
+class Submit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recipients: list[str] | None = Field(default=None, max_length=2)  # personas (BM, FM); none: the suggestion
 
 
 class Review(BaseModel):
@@ -270,7 +275,13 @@ def _start_draft(r: dict, instruction: str | None, by: str) -> None:
                      name=f"forecast-report-{r['id']}").start()
 
 
-def view(r: dict, analyst: bool) -> dict:
+def suggestion(r: dict) -> dict:
+    """Who the report should go to, from the investigations it is built on (forecast_review.suggest)."""
+    reports = [((forecast_store.get(x) or {}).get("result") or {}).get("report") or {} for x in r["runs"]]
+    return forecast_review.suggest(reports)
+
+
+def view(r: dict, analyst: bool, role: rbac.Role | None = None) -> dict:
     """The analyst sees the contents (pinned items), versions and history; a leader sees the current version only."""
     engine = _engine()
     if analyst:
@@ -284,11 +295,12 @@ def view(r: dict, analyst: bool) -> dict:
            "charts": engine.charts_used(current["template"], current["findings"]) if current else {},
            "kpis": engine.kpis_used(current["template"], current["findings"]) if current else {},
            "blocks": engine.blocks_used(current["template"], current["findings"]) if current else {},
-           "sources": [{"id": f["id"], "scope": f["scope"]} for f in (current["findings"].values() if current else [])]}
+           "sources": [{"id": f["id"], "scope": f["scope"]} for f in (current["findings"].values() if current else [])],
+           **forecast_review.view(r, role)}
     if not analyst:
         return out
     return {**out, "job": r["job"], "stale": r["stale"], "created_at": r["created_at"], "history": r["history"],
-            "model": _model(r), "runs": [{"run_id": x, "question": ((forecast_store.get(x) or {}).get("request") or {}).get("question")}
+            "suggested": suggestion(r), "model": _model(r), "runs": [{"run_id": x, "question": ((forecast_store.get(x) or {}).get("request") or {}).get("question")}
                                         for x in r["runs"]],
             "findings": [{k: f[k] for k in ("id", "kind", "title", "scope", "question", "source")} for f in r["findings"]],
             "versions": [{k: v[k] for k in ("n", "at", "author", "instruction")} for v in r["versions"]]}
@@ -375,11 +387,11 @@ def routes(Forecast) -> None:
         response.headers["Cache-Control"] = "no-store"
         p, role = who
         rbac.allow(role, "read")
-        analyst = "run" in role.actions
-        rows = [r for r in all_reports() if (analyst or r["review_status"] != forecast_store.NOT_SUBMITTED) and brand_access.can_read(p, r)]
+        # A leader lists only what was sent to them (forecast_review); the analyst lists every report.
+        rows = [r for r in all_reports() if forecast_review.addressed_to(role, r) and brand_access.can_read(p, r)]
         return {"reports": [{"id": r["id"], "title": view(r, False)["title"], "review_status": r["review_status"],
                              "created_at": r["created_at"], "reviewed_at": r.get("reviewed_at"), "findings": len(r["findings"]),
-                             "version": r["current"]}
+                             "version": r["current"], **forecast_review.view(r, role)}
                             for r in rows]}
 
     @router.get("/{rid}")
@@ -389,9 +401,9 @@ def routes(Forecast) -> None:
         rbac.allow(role, "read")
         r = _record(rid, who[0])
         analyst = "run" in role.actions and view_as != "leadership"
-        if "run" not in role.actions and r["review_status"] == forecast_store.NOT_SUBMITTED:
+        if not forecast_review.addressed_to(role, r):  # a leader opens only what was sent to them
             raise HTTPException(status_code=404, detail="No such report.")
-        return view(r, analyst)
+        return view(r, analyst, role)
 
     @router.post("/{rid}/draft")
     def draft(rid: str, payload: Draft, response: Response, who=Forecast) -> dict:
@@ -423,7 +435,8 @@ def routes(Forecast) -> None:
         return view(r, True)
 
     @router.post("/{rid}/submit")
-    def submit(rid: str, response: Response, who=Forecast) -> dict:
+    def submit(rid: str, response: Response, payload: Submit | None = None, who=Forecast) -> dict:
+        """The analyst sends the report to the Brand Manager, the Forecasting Manager, or both (FR-024)."""
         response.headers["Cache-Control"] = "no-store"
         p, role = who
         rbac.allow(role, "run")
@@ -433,12 +446,13 @@ def routes(Forecast) -> None:
             findings, signature = collect(r)
             if not r["current"] or signature != r.get("signature"):
                 raise HTTPException(status_code=409, detail="The pinned content changed; let the report update before submitting.")
+            to = forecast_review.chosen(payload.recipients if payload else None, suggestion(r)["recipients"])
             by = rbac.pseudonym(p.sub)
-            r.update(review_status=forecast_store.PENDING, submitted_by=by, submitted_at=now(), reviewed_by=None,
-                     reviewed_at=None, review_note=None)
-            r["history"].append({"at": now(), "by": by, "action": "submitted", "note": f"version {r['current']}"})
+            forecast_review.start(r, to, by)
+            names = " and ".join(forecast_review.REVIEWERS[x] for x in to)
+            r["history"].append({"at": now(), "by": by, "action": "submitted", "note": f"version {r['current']}, to the {names}"})
             put(r)
-        store.record_event("forecast_report_submitted", **_who(p, role), report_id=rid)
+        store.record_event("forecast_report_submitted", **_who(p, role), report_id=rid, recipients=to)
         return view(r, True)
 
     @router.post("/{rid}/review")
@@ -451,11 +465,12 @@ def routes(Forecast) -> None:
             raise HTTPException(status_code=422, detail="A rejection or a return needs a note.")
         with _LOCK:
             r = _record(rid, who[0])
-            if r["review_status"] != forecast_store.PENDING:
-                raise HTTPException(status_code=409, detail="Only a submitted report can be reviewed.")
+            if not forecast_review.addressed_to(role, r):
+                raise HTTPException(status_code=404, detail="No such report.")
             by = rbac.pseudonym(p.sub)
-            r.update(review_status=decision.decision, reviewed_by=by, reviewed_at=now(), review_note=note)
-            r["history"].append({"at": now(), "by": by, "action": decision.decision, "note": note})
+            forecast_review.decide(r, role, decision.decision, note, by)
+            r["history"].append({"at": now(), "by": by, "role": role.label, "action": decision.decision, "note": note})
             put(r)
-        store.record_event("forecast_report_reviewed", **_who(p, role), report_id=rid, decision=decision.decision)
-        return view(r, False)
+        store.record_event("forecast_report_reviewed", **_who(p, role), report_id=rid, decision=decision.decision,
+                           outcome=r["review_status"])
+        return view(r, False, role)

@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 
 POLICY_FILE = Path(__file__).with_name("roles.json")
-ANALYST, LEADERSHIP, INSIGHTS, MARKETER = "analyst", "leadership", "insights", "marketer"
+ANALYST, LEADERSHIP, INSIGHTS, MARKETER, FORECASTING = "analyst", "leadership", "insights", "marketer", "forecasting"
 
 
 @dataclass(frozen=True)
