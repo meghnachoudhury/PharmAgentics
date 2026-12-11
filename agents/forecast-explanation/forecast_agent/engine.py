@@ -101,6 +101,8 @@ class Case:
         self.decisions: list[dict] = []
         self.splits: list[dict] = []
         self.drill_notes: list[dict] = []
+        self.advice: list[dict] = []  # extra checks' sentences (advisor.py), each {"check", "text"}
+        self.advised_out: dict[str, set[str]] = {}  # drivers an extra check ruled out, by territory
         self.comparisons: dict[str, Comparison] = {}
         self.episodes: dict[str, Episode] = {}
         self._found: list[Episode] | None = None  # every territory's episodes, before the scope's cut is applied
@@ -461,6 +463,9 @@ class Case:
             c["drivers_ruled_out"] += [d for d in ("promotion", "supply", "access") if d not in seen]
             if t not in flagged:
                 c["drivers_ruled_out"].append("data")
+        for t, extra in self.advised_out.items():
+            if t in cards:
+                cards[t]["drivers_ruled_out"] += sorted(extra)
         return [{**c, "drivers_supported": sorted(set(c["drivers_supported"])),
                  "drivers_ruled_out": sorted(set(c["drivers_ruled_out"]) - set(c["drivers_supported"]))}
                 for c in cards.values()]

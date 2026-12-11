@@ -55,7 +55,7 @@ class _Steps:
 def answer(question: str, model: str | None = None, db=DEFAULT_DB, territory: str | None = None,
            weeks: list[str] | None = None, on_step=None, drop_controls: list[str] | None = None,
            intent: str | None = None, investigator: str = "rules", writer: bool = True, drill: str | None = "rules",
-           brand: str | None = None) -> dict:
+           brand: str | None = None, advisor: str | None = None, advisor_model: str | None = None) -> dict:
     """One question, end to end.
 
     model         the language model for reading the question (step 1) and writing the summary (step 8); None
@@ -66,12 +66,16 @@ def answer(question: str, model: str | None = None, db=DEFAULT_DB, territory: st
     writer        False keeps the code summary even with a model (used when only the investigation is compared)
     drill         where an unexplained gap sits: "rules" (the default), "model" (the model picks the splits), or None
     brand         the brand whose forecast miss this is (a brand with a forecast series); None is Cardiovela
+    advisor       extra checks after the investigation (advisor.py): None (the default), "all", or "model" (the
+                  model picks them from the menu, with advisor_model, else `model`)
     """
     with S.use_brand(brand):
-        return _answer(question, model, db, territory, weeks, on_step, drop_controls, intent, investigator, writer, drill)
+        return _answer(question, model, db, territory, weeks, on_step, drop_controls, intent, investigator, writer, drill,
+                       advisor, advisor_model or model)
 
 
-def _answer(question, model, db, territory, weeks, on_step, drop_controls, intent, investigator, writer, drill) -> dict:
+def _answer(question, model, db, territory, weeks, on_step, drop_controls, intent, investigator, writer, drill,
+            advisor=None, advisor_model=None) -> dict:
     started = time.time()
     steps = _Steps(on_step)
     reg = Registry(db)
@@ -124,6 +128,11 @@ def _answer(question, model, db, territory, weeks, on_step, drop_controls, inten
             else:
                 gaps.run_rules(case)
                 trajectory["drill"] = {"by": "rules"}
+        if advisor and scope.intent != "screen":
+            steps("Running extra checks", model=advisor == "model" and bool(advisor_model))
+            from . import advisor as extra
+            trajectory["advisor"] = extra.run(case, advisor, advisor_model)
+            trajectory["llm_calls"] = trajectory.get("llm_calls", 0) + trajectory["advisor"]["llm_calls"]
         trajectory["cards"] = case.cards()  # the verdicts in structured form, for finding_recall (no digits, no prose)
         out = compose(case, mode, trajectory, writer_model=model if writer else None, steps=steps)
         steps("")

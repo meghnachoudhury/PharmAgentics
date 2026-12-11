@@ -28,7 +28,8 @@ ORDER = {
 TITLES = {"miss": "The miss", "data": "Data checks", "where": "Where", "screen": "Largest gaps",
           "candidates": "What was investigated", "attribution": "Attribution", "confidence": "Confidence by driver",
           "unknowns": "What remains unknown", "checks": "What to check next", "assumptions": "Forecast assumptions",
-          "audit": "Audit", "summary": "Summary for leadership", "measured": "How this was measured", "gap": "Where the unexplained gap sits"}
+          "audit": "Audit", "summary": "Summary for leadership", "measured": "How this was measured", "gap": "Where the unexplained gap sits",
+          "advice": "Extra checks"}
 FRACTIONS = [(1.0, "all"), (0.75, "three-quarters"), (2 / 3, "two-thirds"), (0.5, "half"), (1 / 3, "one-third"),
              (0.25, "one-quarter"), (0.2, "one-fifth"), (1 / 6, "one-sixth"), (1 / 7, "one-seventh"), (0.125, "one-eighth"),
              (0.1, "one-tenth")]
@@ -589,6 +590,9 @@ def compose(case: Case, mode: str, trajectory: dict | None = None, writer_model:
             text = w.where(top=8) if key == "where" and intent == "where" else getattr(w, key)()
         made[key] = text
         sections.append({"id": key, "title": TITLES[key], "text": text})
+    if case.advice:
+        made["advice"] = "\n".join(a["text"] for a in case.advice)
+        sections.append({"id": "advice", "title": TITLES["advice"], "text": made["advice"]})
     closing = "This report changes no forecast."
     template = "\n\n".join([w.header()] + [f"{s['title']}\n{s['text']}" for s in sections] + [closing])
     bad = digits_outside_tokens(template)

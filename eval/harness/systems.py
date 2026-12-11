@@ -300,9 +300,43 @@ class ForecastInvestigator(ForecastAgent):
     investigator = "model"
 
 
+class ForecastAdvisedAll(ForecastRules):
+    """Advisor experiment, arm B: the rules investigate, then every extra check runs (forecast_agent/advisor.py).
+    No model anywhere, so it differs from forecast_rules (arm A) only by the checks."""
+
+    name = "forecast_advised_all"
+
+    def __init__(self, cases: list[Case], model: str | None = None):
+        super().__init__(cases)
+        self.params["advisor"] = "all"
+
+    def predict(self, question: str) -> dict:
+        return AnswerEnvelope.model_validate(self._answer(question, advisor="all")).model_dump()
+
+
+class ForecastAdvisedModel(ForecastRules):
+    """Advisor experiment, arm C: the rules investigate and the model picks extra checks from the menu. The model does
+    nothing else (rules read the question, code writes), so it differs from arm B only in who chooses the checks."""
+
+    name = "forecast_advised_model"
+    uses_llm = True
+
+    def __init__(self, cases: list[Case], model: str | None = None):
+        super().__init__(cases)
+        from pharmagentics.llm import DEFAULT_AGENT_MODEL, model_spec
+
+        self.advisor_model = model_spec(model or DEFAULT_AGENT_MODEL)
+        self.params.update(advisor="model", advisor_model=self.advisor_model)
+
+    def predict(self, question: str) -> dict:
+        return AnswerEnvelope.model_validate(self._answer(question, advisor="model",
+                                                          advisor_model=self.advisor_model)).model_dump()
+
+
 BRIEFING_SYSTEMS = (BriefingScripted, BriefingLowCode)  # BriefingAgent subclasses BriefingLowCode
 
 SYSTEMS = {"reference": ReferenceSystem, "naive_llm": NaiveLLMSystem, "briefing_scripted": BriefingScripted,
            "forecast_scripted": ForecastScripted, "briefing_lowcode": BriefingLowCode, "briefing_agent": BriefingAgent,
            "forecast_rules": ForecastRules, "forecast_agent": ForecastAgent,
-           "forecast_investigator": ForecastInvestigator}
+           "forecast_investigator": ForecastInvestigator, "forecast_advised_all": ForecastAdvisedAll,
+           "forecast_advised_model": ForecastAdvisedModel}
