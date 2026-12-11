@@ -466,8 +466,10 @@ def leader_words(sections: list[dict]) -> int:
 # Re-measured 2026-12-08 (brief-011 I8, I10): the Assumptions state the national data check ("National data: ruled out, every
 # territory passed."), name a holiday week the comparison keeps, and say "Holiday weeks in the period are left out of the stories."
 # in place of "Holiday weeks are left out." (every anchor +13 to +17 words in both views). The budget below is unchanged: report only.
+# Re-measured 2026-12-10 (brief-011 I11): the Drivers line gains "A gain inside the period is read from its own volume, not
+# its share." where it states Metacora's share weeks (P1-Q2, P3-Q5, P4-Q1: +14 in both views). The budget is unchanged.
 MEASURED_ANCHORS: dict[str, tuple[int, int]] = {
-    "P1-Q2": (654, 616), "P1-Q3": (422, 389), "P1-Q6": (803, 632), "P3-Q5": (804, 633), "P4-Q1": (883, 849)}
+    "P1-Q2": (668, 630), "P1-Q3": (422, 389), "P1-Q6": (803, 632), "P3-Q5": (818, 647), "P4-Q1": (897, 863)}
 WORD_BUDGET: dict[str, int] = {"analyst": 836, "leader": 705}  # print-verified longest anchor (P4-Q1 in brief-008 I2)
 
 

@@ -28,9 +28,14 @@ export type CaseTable = {
 }
 // A planted-events run (core-012): one known cause planted in a copy of the data per event; counts by planted kind only.
 // `expected` are the events the engine should name (medium and large; every feed fault), `small` sit inside the normal range.
-export type PlantedKind = { kind: string; events: number; expected: number; right: number; wrong: number; small: number; small_credited: number; credited: number }
+export type PlantedKind = {
+  kind: string; events: number; expected: number; right: number; wrong: number; small: number; small_credited: number; credited: number
+  // kind "overlap" only (two causes planted per event): events that named both, one or neither, and the same by pair of causes
+  both?: number; one?: number; none?: number
+  pairs?: { pair: string; events: number; both: number; one: number; none: number; named: Record<string, number> }[]
+}
 export type PlantedRun = {
-  run_id: string; started: string; system: string; model: string | null; lane: string; control: boolean
+  run_id: string; started: string; system: string; model: string | null; lane: string; control: boolean; set?: string
   events: number; right: number; expected: number; credited: number; kinds: PlantedKind[]
 }
 export type Telemetry = {

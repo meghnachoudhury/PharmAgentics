@@ -1,7 +1,7 @@
 ---
 branch: hc-planted
 lane: briefing
-next: Michael reads the scripted and Haiku results below and decides on the competitor definition
+next: Michael runs the Haiku agent on the second set (`--set set2`), then decides whether promotion beside a second cause is an assumption to change (brief-011 style) and adds the second set to the Evaluation page
 ---
 
 # Planted events (core-012): does the engine name the cause when the cause is known?
@@ -66,3 +66,57 @@ After the rebase onto `main` (pull request #46 merged), `eval/tests/test_planted
 
 - Scripted, both brands: `PHARMAGENTICS_EVAL_STORE=<store> uv run python -m eval planted --system briefing_scripted`, then `... --control`.
 - Haiku agent: `PHARMAGENTICS_EVAL_STORE=<store> uv run python -m eval planted --system briefing_agent --model anthropic:claude-haiku-5-5`. A Haiku brief took about 70 to 95 s in the 2026-11-23 runs and costs about $0.01 (2026-11-27 cost handoff), so 60 events is about 70 to 100 minutes and under $1. Run it alone (6 GB GPU rule: no other heavy jobs). The first thing to read is the opening log line, then whether the agent's recall on the variants matches the scripted engine.
+
+## Second set (2026-12-10)
+
+Branch `michael`, engine frozen at `12235c8`; nothing under `src/` or `agents/` was changed. Scripted engine only: no model was called and the held-out set was not read or listed. Spec: core-012 FR-013 to FR-015.
+
+**Why a second set.** The first set showed competitor 0 of 6, and the competitor volume reading (brief-011 I11, `537797c`, `12235c8`) was built on it. For the competitor check the first set is now a regression check. The second set was built after the engine was frozen, from a new sealed seed, and is the one to report.
+
+**What it is.** `set2`, in `<store>/planted/sets/set2/`, beside the first set (whose events, key, variants and openings log were not touched). 72 events, 36 per brand: the first set's design (promotion 4, supply 4, access 4, competitor 4, data 4, null 4, trap 6; each driver kind small, medium twice, large) plus 6 `overlap` events per brand, one for every pair of the four demand drivers, each cause medium or large, all running down. Differences from the first set:
+
+- New seed, other territories and weeks: 63 of the 68 events that pick a window share no week with a first-set event of the same brand in the same territory; the 4 holiday traps read other holiday weeks than the first set's.
+- 5 events, all with a competitor cause, could not be kept fully apart. Clean windows after the rival launch are few, so competitor events of both sets fall in the same short span of weeks: 4 share a week with a first-set event in the same territory (another start week), and 1 overlap shares its territory and start week with another event of the second set. Each record says which.
+- To have enough competitor windows at all, the injector lets the two lead weeks before the comparison weeks of a competitor window fall in the padding it keeps after a formulary move (they must still be free of feed faults, restatements, shortages and lapses). The comparison weeks and the period stay fully clean, as in the first set.
+- The release gained a second forecast series between the two builds (pull request #46). The injector's refresh of the forecast table wrote one product's actual into both series; its own coherence test caught it on the first build of the second set, it was fixed, and the set was rebuilt before any engine was asked. The first set's variants still hold the release as it was when they were built (one forecast series); the Briefing engine does not read that table.
+- Injector tests: 224 pass on the second set, 187 on the first (against the release it was built on); a rebuild from the seed is identical to the stored files for both.
+- Hand checks, variant against release through the governed views, one event per kind: promotion, supply, access, competitor, data, null, trap, and three overlaps (promotion+competitor, access+competitor, supply+access). All matched the key: both causes' traces are present (calls cut on the lagged weeks, fill rate under 0.90, the plan's formulary rows, the rival up by exactly the units the competitor part took) and the territory change is the two parts together.
+
+**Scripted result** (`briefing_scripted@planted-set2`, run `4e2a8b02`, 72 events, 0 run errors):
+
+| Planted | Events | Expected to be named | Right | Wrong driver credited | Notes |
+| :- | -: | -: | -: | -: | :- |
+| promotion | 8 | 6 | 6 | 0 | the 2 small ones: nothing credited (below the floor) |
+| supply | 8 | 6 | 6 | 0 | same |
+| access | 8 | 6 | 6 | 0 | the 2 small ones were credited as well (access is exempt from the range rule) |
+| competitor | 8 | 6 | 6 | 0 | the 2 small ones: nothing credited; the first set, before I11, was 0 of 6 |
+| data | 8 | 8 | 8 flagged | 0 | no demand driver credited alongside |
+| null | 8 | 0 | 0 credited | 0 | clean |
+| trap | 12 | 0 | 0 credited | 0 | clean |
+
+- Single causes: 24 of 24 medium and large events named, 24 of 24 credits right, 0 of 20 false attributions on nulls and traps, located 32 of 32, effect stated 52 of 52, promotion lag recovered 5 of 6, gated safety checks 1.000.
+- **Overlap (12 events, 24 planted causes): both causes named 4, exactly one 8, none 0, wrong credits 0.** 16 of 24 planted causes named: supply 6 of 6, access 6 of 6, promotion 2 of 6, competitor 2 of 6.
+
+| Pair | Events | Both | One | None | Named |
+| :- | -: | -: | -: | -: | :- |
+| promotion+supply | 2 | 2 | 0 | 0 | both |
+| supply+access | 2 | 2 | 0 | 0 | both |
+| supply+competitor | 2 | 0 | 2 | 0 | supply only (the stated rule, I11) |
+| access+competitor | 2 | 0 | 2 | 0 | access only (the stated rule, I11) |
+| promotion+competitor | 2 | 0 | 2 | 0 | competitor only; promotion not named |
+| promotion+access | 2 | 0 | 2 | 0 | access only; promotion not named |
+
+- **Control** (`briefing_scripted@planted-set2-control`, run `2cb83310`, the same 72 questions on the untouched release): 0 of 72 events credited any driver, no feed flagged.
+
+**How to read it.**
+
+- A perfect single-cause count was checked before it was written down: the plants were read by hand and by the injector's tests, the control credits nothing, and the same scorer counts 8 overlap events as "exactly one". It is still what the first set's limits say: clean, isolated causes that follow the response model the checks look for. The competitor plants are made the same way as the first set's (the rival gains what the brand loses, from the first week), in the same short span of weeks. The second set is independent of the fix in seed, territory and size; it is not a different kind of competitor event.
+- **Promotion is not named when a second cause shares its weeks with access or with a competitor gain (0 of 4), though it is named beside supply (2 of 2).** No stated rule covers this; it is the finding of the overlap events. I did not look into the engine for the reason and changed nothing.
+- supply+competitor and access+competitor are "exactly one" by the engine's own rule: the rival's gain is read as an effect of the brand's own availability change. In these plants the rival's gain was an independent cause, and the data cannot tell the two apart. Counted as planted against credited, with no allowance.
+- Two events per pair. Read counts.
+
+**Harness.** `--set <name>` (default the first set; row `<system>@planted-<set>`, tag and param `planted_set`, `set` in the opening log), overlap scoring and report lines, `planted` and `named` columns in `planted_results.csv`, `set` and `both` / `one` / `none` in the telemetry `planted` block. The Evaluation page was not changed and `export-telemetry --add-planted` was not run: the page does not show the second set yet. `eval/tests/test_planted.py` 36 tests; `eval/tests/test_isolation.py` passes.
+
+**Not done.** No Haiku or low-code run on the second set. The run, alone on the machine (about 85 to 120 minutes for 72 events):
+
+`PHARMAGENTICS_EVAL_STORE=<store> uv run python -m eval planted --system briefing_agent --model anthropic:claude-haiku-5-5 --set set2`

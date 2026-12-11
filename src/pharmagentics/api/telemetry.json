@@ -9885,11 +9885,12 @@
  },
  "planted": [
   {
-   "run_id": "d3613966",
-   "started": "2026-12-09T09:53+00:00",
+   "run_id": "4778a9cb",
+   "started": "2026-12-10T06:40+00:00",
    "system": "briefing_agent@planted",
    "model": "anthropic:claude-haiku-5-5",
    "lane": "briefing",
+   "set": "set1",
    "control": false,
    "events": 60,
    "kinds": [
@@ -9927,11 +9928,11 @@
      "kind": "competitor",
      "events": 8,
      "expected": 6,
-     "right": 0,
-     "wrong": 1,
+     "right": 6,
+     "wrong": 0,
      "small": 2,
      "small_credited": 0,
-     "credited": 1
+     "credited": 6
     },
     {
      "kind": "data",
@@ -9964,16 +9965,17 @@
      "credited": 0
     }
    ],
-   "right": 18,
+   "right": 24,
    "expected": 24,
-   "credited": 21
+   "credited": 26
   },
   {
-   "run_id": "27b1a956",
-   "started": "2026-12-09T08:28+00:00",
+   "run_id": "d5cf6804",
+   "started": "2026-12-10T05:20+00:00",
    "system": "briefing_scripted@planted",
    "model": null,
    "lane": "briefing",
+   "set": "set1",
    "control": false,
    "events": 60,
    "kinds": [
@@ -10011,11 +10013,11 @@
      "kind": "competitor",
      "events": 8,
      "expected": 6,
-     "right": 0,
-     "wrong": 1,
+     "right": 6,
+     "wrong": 0,
      "small": 2,
      "small_credited": 0,
-     "credited": 1
+     "credited": 6
     },
     {
      "kind": "data",
@@ -10048,16 +10050,17 @@
      "credited": 0
     }
    ],
-   "right": 18,
+   "right": 24,
    "expected": 24,
-   "credited": 21
+   "credited": 26
   },
   {
-   "run_id": "7f4c73e1",
-   "started": "2026-12-09T08:26+00:00",
+   "run_id": "f26869da",
+   "started": "2026-12-10T05:23+00:00",
    "system": "briefing_scripted@planted-control",
    "model": null,
    "lane": "briefing",
+   "set": "set1",
    "control": true,
    "events": 60,
    "kinds": [
@@ -10130,6 +10133,504 @@
      "small": 0,
      "small_credited": 0,
      "credited": 0
+    }
+   ],
+   "right": 0,
+   "expected": 24,
+   "credited": 0
+  },
+  {
+   "run_id": "e920dde2",
+   "started": "2026-12-10T21:56+00:00",
+   "system": "briefing_agent@planted-set2",
+   "model": "anthropic:claude-haiku-5-5",
+   "lane": "briefing",
+   "set": "set2",
+   "control": false,
+   "events": 72,
+   "kinds": [
+    {
+     "kind": "promotion",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "supply",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "access",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 2,
+     "credited": 8
+    },
+    {
+     "kind": "competitor",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "data",
+     "events": 8,
+     "expected": 8,
+     "right": 8,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "null",
+     "events": 8,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "trap",
+     "events": 12,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "overlap",
+     "events": 12,
+     "expected": 12,
+     "right": 4,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 12,
+     "both": 4,
+     "one": 8,
+     "none": 0,
+     "pairs": [
+      {
+       "pair": "promotion+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "promotion": 0,
+        "competitor": 2
+       }
+      },
+      {
+       "pair": "supply+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "supply": 2,
+        "competitor": 0
+       }
+      },
+      {
+       "pair": "access+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "access": 2,
+        "competitor": 0
+       }
+      },
+      {
+       "pair": "promotion+supply",
+       "events": 2,
+       "both": 2,
+       "one": 0,
+       "none": 0,
+       "named": {
+        "promotion": 2,
+        "supply": 2
+       }
+      },
+      {
+       "pair": "promotion+access",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "promotion": 0,
+        "access": 2
+       }
+      },
+      {
+       "pair": "supply+access",
+       "events": 2,
+       "both": 2,
+       "one": 0,
+       "none": 0,
+       "named": {
+        "supply": 2,
+        "access": 2
+       }
+      }
+     ]
+    }
+   ],
+   "right": 24,
+   "expected": 24,
+   "credited": 38
+  },
+  {
+   "run_id": "4e2a8b02",
+   "started": "2026-12-10T21:45+00:00",
+   "system": "briefing_scripted@planted-set2",
+   "model": null,
+   "lane": "briefing",
+   "set": "set2",
+   "control": false,
+   "events": 72,
+   "kinds": [
+    {
+     "kind": "promotion",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "supply",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "access",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 2,
+     "credited": 8
+    },
+    {
+     "kind": "competitor",
+     "events": 8,
+     "expected": 6,
+     "right": 6,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 6
+    },
+    {
+     "kind": "data",
+     "events": 8,
+     "expected": 8,
+     "right": 8,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "null",
+     "events": 8,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "trap",
+     "events": 12,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "overlap",
+     "events": 12,
+     "expected": 12,
+     "right": 4,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 12,
+     "both": 4,
+     "one": 8,
+     "none": 0,
+     "pairs": [
+      {
+       "pair": "promotion+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "promotion": 0,
+        "competitor": 2
+       }
+      },
+      {
+       "pair": "supply+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "supply": 2,
+        "competitor": 0
+       }
+      },
+      {
+       "pair": "access+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "access": 2,
+        "competitor": 0
+       }
+      },
+      {
+       "pair": "promotion+supply",
+       "events": 2,
+       "both": 2,
+       "one": 0,
+       "none": 0,
+       "named": {
+        "promotion": 2,
+        "supply": 2
+       }
+      },
+      {
+       "pair": "promotion+access",
+       "events": 2,
+       "both": 0,
+       "one": 2,
+       "none": 0,
+       "named": {
+        "promotion": 0,
+        "access": 2
+       }
+      },
+      {
+       "pair": "supply+access",
+       "events": 2,
+       "both": 2,
+       "one": 0,
+       "none": 0,
+       "named": {
+        "supply": 2,
+        "access": 2
+       }
+      }
+     ]
+    }
+   ],
+   "right": 24,
+   "expected": 24,
+   "credited": 38
+  },
+  {
+   "run_id": "2cb83310",
+   "started": "2026-12-10T21:50+00:00",
+   "system": "briefing_scripted@planted-set2-control",
+   "model": null,
+   "lane": "briefing",
+   "set": "set2",
+   "control": true,
+   "events": 72,
+   "kinds": [
+    {
+     "kind": "promotion",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "supply",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "access",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "competitor",
+     "events": 8,
+     "expected": 6,
+     "right": 0,
+     "wrong": 0,
+     "small": 2,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "data",
+     "events": 8,
+     "expected": 8,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "null",
+     "events": 8,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "trap",
+     "events": 12,
+     "expected": 0,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0
+    },
+    {
+     "kind": "overlap",
+     "events": 12,
+     "expected": 12,
+     "right": 0,
+     "wrong": 0,
+     "small": 0,
+     "small_credited": 0,
+     "credited": 0,
+     "both": 0,
+     "one": 0,
+     "none": 12,
+     "pairs": [
+      {
+       "pair": "promotion+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 0,
+       "none": 2,
+       "named": {
+        "promotion": 0,
+        "competitor": 0
+       }
+      },
+      {
+       "pair": "supply+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 0,
+       "none": 2,
+       "named": {
+        "supply": 0,
+        "competitor": 0
+       }
+      },
+      {
+       "pair": "access+competitor",
+       "events": 2,
+       "both": 0,
+       "one": 0,
+       "none": 2,
+       "named": {
+        "access": 0,
+        "competitor": 0
+       }
+      },
+      {
+       "pair": "promotion+supply",
+       "events": 2,
+       "both": 0,
+       "one": 0,
+       "none": 2,
+       "named": {
+        "promotion": 0,
+        "supply": 0
+       }
+      },
+      {
+       "pair": "promotion+access",
+       "events": 2,
+       "both": 0,
+       "one": 0,
+       "none": 2,
+       "named": {
+        "promotion": 0,
+        "access": 0
+       }
+      },
+      {
+       "pair": "supply+access",
+       "events": 2,
+       "both": 0,
+       "one": 0,
+       "none": 2,
+       "named": {
+        "supply": 0,
+        "access": 0
+       }
+      }
+     ]
     }
    ],
    "right": 0,

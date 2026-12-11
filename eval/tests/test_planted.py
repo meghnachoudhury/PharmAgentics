@@ -1,5 +1,6 @@
 """core-012 (planted events): scoring, the confusion table, the opening log, refusals and isolation. The store here is a temp folder
-holding two fake events and a fake system; nothing reads the real store and no database is opened (the fake variant is an empty file)."""
+holding two fake events and a fake system; nothing reads the real store and no database is opened (the fake variant is an empty file).
+A second fake set (`sets/set2`: one overlap event and one null) covers set selection (FR-013) and overlap scoring (FR-014)."""
 import json
 import os
 
@@ -32,6 +33,14 @@ EVENTS = [
            realised={"trx_change_pct": -37.0, "normal_range": 0.15}, params={"lag": 2}),
     _event("PL-BXA-02", "null", "MID_ATLANTIC", Q_NULL),
 ]
+
+
+OVERLAP = _event("P2-BXA-01", "overlap", "PACIFIC", Q_DRIVER, level=None, slot=["promotion:medium", "competitor:large"],
+                 causes=[{"driver": "promotion", "level": "medium"}, {"driver": "competitor", "level": "large"}],
+                 answer={"driver": None, "drivers": ["promotion", "competitor"], "direction": "down", "data_flag": False, "credit_expected": True,
+                         "floor": False},
+                 realised={"trx_change_pct": -37.0, "normal_range": 0.15}, params={"lag": 2})
+SET2 = [OVERLAP, _event("P2-BXA-02", "null", "MID_ATLANTIC", Q_NULL)]
 
 
 def _card(territory, supported, lag=None, direction="down"):
@@ -82,6 +91,13 @@ def world(monkeypatch, tmp_path):
     control = root / "planted" / "variants" / "_untouched" / "pharmagentics.duckdb"
     control.parent.mkdir(parents=True)
     control.write_bytes(b"")
+    second = root / "planted" / "sets" / "set2"  # a later set beside the first: its own events, variants and untouched release
+    (second / "events").mkdir(parents=True)
+    for event in SET2:
+        (second / "events" / f"{event['id']}.json").write_text(json.dumps(event), encoding="utf8")
+    for name in (*(e["id"] for e in SET2), "_untouched"):
+        (second / "variants" / name).mkdir(parents=True)
+        (second / "variants" / name / "pharmagentics.duckdb").write_bytes(b"")
     monkeypatch.setenv(store.ENV_VAR, str(root))
     monkeypatch.setitem(SYSTEMS, "briefing_stub_pl", _Stub)
     _Stub.SEEN, _Stub.DATABASES, _Stub.LOG_AT_FIRST_ANSWER, _Stub.LOG = [], [], [], root / "planted" / "openings.log"
@@ -150,6 +166,80 @@ def test_a_feed_artifact_is_flagged_when_a_card_supports_data_or_the_answer_name
     assert planted.score_event(event, {"answer": "All quiet.", "sections": []})["outcome"] == "missed"
     mixed = planted.score_event(event, _out(_card("MID_ATLANTIC", ["data", "promotion"])))
     assert mixed["outcome"] == "flagged, wrong driver" and mixed["wrong"] == ["promotion"]
+
+
+# -- overlap: two planted causes (FR-014) ------------------------------------------------------------------------------------
+
+def test_an_overlap_counts_how_many_of_its_two_causes_were_named():
+    both = planted.score_event(OVERLAP, _out(_card("PACIFIC", ["promotion", "competitor"], lag=2)))
+    assert both["outcome"] == "both" and both["named"] == ["promotion", "competitor"] and both["wrong"] == [] and both["located"]
+    assert both["lag_recovered"] is True and both["right"] is None  # never a single-cause "right"
+    one = planted.score_event(OVERLAP, _out(_card("PACIFIC", ["competitor"])))
+    assert one["outcome"] == "one" and one["named"] == ["competitor"] and one["wrong"] == [] and one["lag_recovered"] is None
+    none = planted.score_event(OVERLAP, _out(_card("PACIFIC", [])))
+    assert none["outcome"] == "none" and none["named"] == [] and none["credited"] == []
+
+
+def test_an_overlap_keeps_a_credit_that_was_not_planted_as_wrong_whatever_else_was_named():
+    got = planted.score_event(OVERLAP, _out(_card("PACIFIC", ["promotion", "supply"], lag=1)))
+    assert got["outcome"] == "one" and got["named"] == ["promotion"] and got["wrong"] == ["supply"] and got["lag_recovered"] is False
+    only_wrong = planted.score_event(OVERLAP, _out(_card("PACIFIC", ["access"])))
+    assert only_wrong["outcome"] == "none" and only_wrong["wrong"] == ["access"]
+    elsewhere = planted.score_event(OVERLAP, _out(_card("MID_ATLANTIC", ["promotion", "competitor"], lag=2)))
+    assert elsewhere["outcome"] == "none" and elsewhere["located"] is False and elsewhere["wrong"] == []
+
+
+def test_an_access_overlap_reads_the_planted_plans_card_as_well():
+    event = {**OVERLAP, "plan": "PLAN_X", "answer": {**OVERLAP["answer"], "drivers": ["competitor", "access"], "plan": "PLAN_X"}}
+    plan_card = {**_card("PACIFIC", ["access"]), "cut": "plan:PLAN_X"}
+    got = planted.score_event(event, _out(_card("PACIFIC", ["competitor"]), plan_card))
+    assert got["planted"] == ["access", "competitor"] and got["outcome"] == "both"  # causes are listed in the drivers' own order
+    other_plan = {**_card("PACIFIC", ["access"]), "cut": "plan:PLAN_Y"}
+    assert planted.score_event(event, _out(_card("PACIFIC", ["competitor"]), other_plan))["outcome"] == "one"
+
+
+def _o(pair, named, wrong=(), lag=None):
+    planted_causes = pair.split("+")
+    return {"id": f"o-{pair}-{len(named)}", "brand": "BXA", "kind": "overlap", "level": None, "planted": planted_causes, "named": list(named),
+            "outcome": ("none", "one", "both")[len(named)], "credited": [*named, *wrong], "wrong": list(wrong), "right": None, "located": True,
+            "data_flag": None, "effect_stated": True, "lag_recovered": lag}
+
+
+OVERLAPS = [_o("promotion+competitor", ["promotion", "competitor"], lag=True), _o("promotion+competitor", ["promotion"], lag=False),
+            _o("supply+competitor", ["supply"]), _o("supply+competitor", ["supply"], wrong=["promotion"]),
+            _o("promotion+access", [], wrong=["supply"]), _o("promotion+access", [])]
+
+
+def test_overlap_events_are_reported_on_their_own_and_leave_the_single_cause_counts_alone():
+    alone, mixed = planted.summarize(RESULTS), planted.summarize([*RESULTS, *OVERLAPS])
+    for key in ("recall_n", "precision_n", "recall_by_kind", "false_attribution_n", "located_n", "effect_stated_n", "lag_n", "floor",
+                "missed_none", "missed_wrong", "wrong_credits_detectable", "confusion", "sized", "n_driver_events", "n_detectable"):
+        assert mixed[key] == alone[key], key
+    assert alone["n_overlap"] == 0 and "Overlap events" not in planted.format_report(alone, "x@planted")
+    o = mixed["overlap"]
+    assert mixed["n_overlap"] == 6 and (o["both"], o["one"], o["none"]) == (1, 3, 2)
+    assert (o["wrong_events"], o["wrong_credits"]) == (2, 2) and o["causes_named_n"] == (5, 12)
+    assert o["named_by_driver"] == {"promotion": (2, 4), "supply": (2, 2), "access": (0, 2), "competitor": (1, 4)}
+    assert o["pairs"]["supply+competitor"] == {"n": 2, "both": 0, "one": 2, "none": 0, "wrong_events": 1, "wrong_credits": 1,
+                                               "named_by_driver": {"supply": (2, 2), "competitor": (0, 2)}}
+    assert o["lag_n"] == (1, 2) and o["located_n"] == (6, 6) and o["effect_stated_n"] == (6, 6)
+    text = planted.format_report(mixed, "x@planted-set2")
+    assert "both causes named 1 of 6; exactly one 3; none 2" in text and "not planted 2 (2 credit(s))" in text
+    assert "brief-011 I11" in text and "no allowance" in text and "6 overlaps of two causes" in text
+    metrics = planted.metrics_of(mixed)
+    assert (metrics["planted_overlap_both"], metrics["planted_overlap_one"], metrics["planted_overlap_none"]) == (1.0, 3.0, 2.0)
+    assert metrics["planted_recall"] == planted.metrics_of(alone)["planted_recall"] and "planted_overlap_both" not in planted.metrics_of(alone)
+
+
+def test_the_csv_carries_the_overlap_columns_and_the_export_counts_both_one_none():
+    from eval.harness.telemetry_export import _planted_kinds
+
+    text = planted._csv([*RESULTS, *OVERLAPS])
+    assert text.splitlines()[0].endswith(",planted,named") and "promotion+competitor,promotion+competitor" in text
+    by = {k["kind"]: k for k in _planted_kinds(text)}
+    assert (by["overlap"]["events"], by["overlap"]["both"], by["overlap"]["one"], by["overlap"]["none"]) == (6, 1, 3, 2)
+    assert (by["overlap"]["expected"], by["overlap"]["right"], by["overlap"]["wrong"]) == (6, 1, 2)
+    assert (by["promotion"]["expected"], by["promotion"]["right"]) == (2, 2) and "both" not in by["promotion"]  # the old keys still hold
 
 
 # -- the report ------------------------------------------------------------------------------------------------------------
@@ -272,6 +362,59 @@ def test_a_variant_outside_the_store_is_refused(world):
         store.load_planted_events()
 
 
+# -- sets (FR-013) -----------------------------------------------------------------------------------------------------------
+
+def test_the_default_set_is_the_first_and_says_so_on_the_run_and_in_the_opening(world, mlf):
+    run = mlf[2].get_run(_run(mlf))
+    assert run.data.tags["system"] == "briefing_stub_pl@planted" and run.data.tags["planted_set"] == "set1" and run.data.params["planted_set"] == "set1"
+    assert store.read_planted_openings()[-1]["set"] == "set1" and _Stub.SEEN == [Q_DRIVER, Q_NULL]
+    assert [e["id"] for e in store.load_planted_events()] == ["PL-BXA-01", "PL-BXA-02"]  # the later set's records are never mixed in
+
+
+def test_another_set_is_its_own_row_reads_its_own_folder_and_logs_in_the_one_opening_log(world, mlf):
+    first = _run(mlf)
+    run = mlf[2].get_run(_run(mlf, planted_set="set2"))
+    assert run.data.tags["system"] == "briefing_stub_pl@planted-set2" and run.data.tags["planted_set"] == "set2"
+    assert run.data.params["planted_set"] == "set2" and run.data.tags["split"] == "planted" and run.info.run_id != first
+    second = world / "planted" / "sets" / "set2"
+    assert [os.path.normpath(d) for d in _Stub.DATABASES[2:]] == [os.path.normpath(str(second / e["database"])) for e in SET2]
+    log = store.read_planted_openings()  # one log for every set, in <store>/planted/
+    assert [e["set"] for e in log] == ["set1", "set2"] and log[1]["system"] == "briefing_stub_pl@planted-set2" and log[1]["events"] == 2
+    assert not (second / "openings.log").exists()
+    assert run.data.metrics["planted_overlap_events"] == 1.0 and run.data.metrics["planted_overlap_one"] == 1.0  # the stub names promotion only
+    assert "planted_recall" not in run.data.metrics  # an overlap is not a single-cause event: this set has none
+    control = mlf[2].get_run(_run(mlf, planted_set="set2", control=True))
+    assert control.data.tags["system"] == "briefing_stub_pl@planted-set2-control"
+    assert {os.path.normpath(d) for d in _Stub.DATABASES[4:]} == {os.path.normpath(str(second / "variants" / "_untouched" / "pharmagentics.duckdb"))}
+    partial = mlf[2].get_run(_run(mlf, planted_set="set2", kinds=["overlap"]))
+    assert partial.data.tags["system"] == "briefing_stub_pl@planted-set2-partial"
+
+
+def test_a_set_that_is_not_in_the_store_or_is_not_a_name_is_refused_and_nothing_is_opened(world, mlf):
+    for name in ("set9", "../heldout", "sets/set2", "Set2"):
+        with pytest.raises(SystemExit) as err:
+            _run(mlf, planted_set=name)
+        assert "nothing opened" in str(err.value)
+    assert _Stub.SEEN == [] and not (world / "planted" / "openings.log").exists()
+
+
+def test_the_planted_block_keeps_a_row_per_set_with_its_name(world, mlf, tmp_path):
+    from eval.harness import telemetry_export
+
+    uri, _, _ = mlf
+    mlflow.set_tracking_uri(uri)
+    _run(mlf)
+    _run(mlf, planted_set="set2")
+    out = tmp_path / "t.json"
+    telemetry_export.export(out=out, uri=uri)
+    block = telemetry_export.add_planted(out, stores=[telemetry_export._store_for(uri)], experiment="e")
+    assert [(r["set"], r["system"]) for r in block] == [("set1", "briefing_stub_pl@planted"), ("set2", "briefing_stub_pl@planted-set2")]
+    overlap = next(k for k in block[1]["kinds"] if k["kind"] == "overlap")
+    assert (overlap["events"], overlap["both"], overlap["one"], overlap["none"]) == (1, 0, 1, 0)
+    assert block[1]["expected"] == 0 and block[1]["events"] == 2  # the run totals are single-cause driver events only
+    assert "P2-BXA" not in out.read_text(encoding="utf-8") and "PL-BXA" not in out.read_text(encoding="utf-8")
+
+
 # -- refusals and defaults --------------------------------------------------------------------------------------------------
 
 def test_a_planted_run_is_never_gated_against_a_dev_run(world, mlf):
@@ -286,7 +429,7 @@ def test_a_default_run_never_reads_the_store(monkeypatch, world, mlf, tmp_path):
     def forbidden(*args, **kwargs):
         raise AssertionError("a default run touched the planted store")
 
-    for name in ("store_path", "planted_dir", "planted_files", "load_planted_events", "read_planted_openings", "log_planted_opening"):
+    for name in ("store_path", "planted_dir", "planted_set_dir", "planted_files", "load_planted_events", "read_planted_openings", "log_planted_opening"):
         monkeypatch.setattr(store, name, forbidden)
     uri, artifacts, _ = mlf
     run_suite("briefing_scripted", "briefing", stories=["P1-Q1"], uri=uri, experiment="e", artifacts=artifacts)
@@ -318,6 +461,20 @@ def test_the_planted_block_holds_counts_by_kind_and_no_event(world, mlf, tmp_pat
     assert again["planted"] == block
 
 
+def test_overlap_pairs_say_which_of_the_two_causes_was_named():
+    from eval.harness.telemetry_export import _planted_kinds
+
+    text = ("id,brand,kind,level,outcome,located,right,credited,wrong,data_flag,effect_stated,error,planted,named\n"
+            "a,BXA,overlap,medium,one,True,None,supply,,None,True,,competitor+supply,supply\n"
+            "b,BXA,overlap,large,one,True,None,supply,,None,True,,supply+competitor,supply\n"
+            "c,BXA,overlap,large,both,True,None,promotion+supply,,None,True,,promotion+supply,promotion+supply\n")
+    row = _planted_kinds(text)[0]
+    assert (row["both"], row["one"], row["none"]) == (1, 2, 0)
+    pairs = {p["pair"]: p for p in row["pairs"]}
+    assert pairs["supply+competitor"] == {"pair": "supply+competitor", "events": 2, "both": 0, "one": 2, "none": 0, "named": {"supply": 2, "competitor": 0}}
+    assert pairs["promotion+supply"]["both"] == 1 and "a," not in str(row)  # kinds and counts only
+
+
 def test_planted_kinds_count_expected_small_and_wrong():
     from eval.harness.telemetry_export import _planted_kinds
 
@@ -343,6 +500,6 @@ def test_the_isolation_scan_still_passes_and_no_ground_truth_file_was_added():
 
 def test_nothing_in_the_repository_holds_a_planted_event_or_a_variant():
     suspects = [p for p in isolation.repo_files() if p.replace("\\", "/").startswith(("planted/", "eval/planted"))
-                or p.endswith((".duckdb", "sealed.json")) or "/PL-BX" in p]
+                or p.endswith((".duckdb", "sealed.json")) or "/PL-BX" in p or "/P2-BX" in p]
     assert suspects == []
     assert (REPO_ROOT / "eval" / "harness" / "planted.py").is_file()

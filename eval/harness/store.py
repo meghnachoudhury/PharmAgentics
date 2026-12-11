@@ -11,7 +11,8 @@ The planted-events evaluation (core-012) reads the same store, only for an expli
     <store>/planted/events/*.json       one record per planted event: the question and definition to ask, the answer key
                                         (what was planted, where, how big) and the path of the event's variant database
     <store>/planted/variants/<id>/      the variant releases and their DuckDB files
-    <store>/planted/openings.log        one JSON line per opening, appended and never rewritten
+    <store>/planted/openings.log        one JSON line per opening, appended and never rewritten (every set logs here, with its name)
+    <store>/planted/sets/<name>/        a later set (core-012 FR-013): its own events/ and variants/, beside the first set
 
 Nothing here writes a case, a fact or an answer into the repository.
 """
@@ -20,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -107,20 +109,40 @@ def target_problems(targets: dict[str, float]) -> list[str]:
 
 # -- planted events (core-012) ----------------------------------------------------------------------------------------
 
-PLANTED_KINDS = ("promotion", "supply", "access", "competitor", "data", "null", "trap")
+PLANTED_KINDS = ("promotion", "supply", "access", "competitor", "data", "null", "trap", "overlap")
+PLANTED_FIRST_SET = "set1"  # the first set sits directly in <store>/planted/; a later set in <store>/planted/sets/<name>/
 
 
 def planted_dir() -> Path:
     return store_path() / "planted"
 
 
+def planted_set_name(name: str | None = None) -> str:
+    """The set a request names (the first when it names none). A name is letters, digits, `_` or `-`, never a path."""
+    name = name or PLANTED_FIRST_SET
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
+        raise ValueError(f"'{name}' is not a planted set name (lower-case letters, digits, '_' and '-')")
+    return name
+
+
+def planted_set_dir(name: str | None = None) -> Path:
+    """The folder of one set; a later set that does not exist is refused, never read as the first."""
+    name = planted_set_name(name)
+    if name == PLANTED_FIRST_SET:
+        return planted_dir()
+    path = planted_dir() / "sets" / name
+    if not (path / "events").is_dir():
+        raise ValueError(f"there is no planted set '{name}' in the store")
+    return path
+
+
 def planted_openings_path() -> Path:
     return planted_dir() / "openings.log"
 
 
-def planted_files(brand: str | None = None, kinds: list[str] | None = None) -> list[Path]:
-    """Event records, by id; `brand` (BXA, BXC) and `kinds` narrow them."""
-    files = sorted((planted_dir() / "events").glob("*.json"))
+def planted_files(brand: str | None = None, kinds: list[str] | None = None, set_name: str | None = None) -> list[Path]:
+    """Event records of one set, by id; `brand` (BXA, BXC) and `kinds` narrow them."""
+    files = sorted((planted_set_dir(set_name) / "events").glob("*.json"))
     out = []
     for path in files:
         meta = json.loads(path.read_text(encoding="utf8"))
@@ -133,13 +155,14 @@ def planted_files(brand: str | None = None, kinds: list[str] | None = None) -> l
 
 
 def load_planted_events(brand: str | None = None, kinds: list[str] | None = None, limit: int | None = None,
-                        control: bool = False) -> list[dict]:
-    """The planted events (each record plus `database_path`, the absolute path of its variant database, which must sit inside the
-    store). `limit` keeps the first N by id. `control` points every event at the untouched release instead (the same questions with
-    nothing planted: what the engine credits by coincidence) and drops the realised effect, which the untouched data does not share."""
-    root = planted_dir().resolve()
+                        control: bool = False, set_name: str | None = None) -> list[dict]:
+    """The planted events of one set (each record plus `database_path`, the absolute path of its variant database, which must sit
+    inside the set's folder). `limit` keeps the first N by id. `control` points every event at the set's untouched release instead
+    (the same questions with nothing planted: what the engine credits by coincidence) and drops the realised effect, which the
+    untouched data does not share."""
+    root = planted_set_dir(set_name).resolve()
     events = []
-    for path in planted_files(brand, kinds)[: limit if limit else None]:
+    for path in planted_files(brand, kinds, set_name)[: limit if limit else None]:
         event = json.loads(path.read_text(encoding="utf8"))
         database = (root / ("variants/_untouched/pharmagentics.duckdb" if control else event["database"])).resolve()
         if root not in database.parents or not database.is_file():
