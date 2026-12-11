@@ -37,8 +37,8 @@ Each box is one part of the system, with the folder that holds its code. Beside 
 
 On the questions we built against, the Briefing agents find 89% to 94% of the key facts. On 16 held-out questions
 they find 71% to 82%, under our 85% target, so the first numbers were optimistic. When we plant one known cause in a
-copy of the data, the agents name it in 18 of 24 cases and credit nothing when nothing was planted, but they miss
-every competitor event ([Results](#results)).
+copy of the data, the agents name it in 24 of 24 cases and credit nothing when nothing was planted. When we plant
+two causes at once they name both in only 4 of 12 ([Results](#results)).
 
 Built with Python and uv, DuckDB, FastAPI, React, Microsoft Agent Framework (Magentic-One) with tools served over
 MCP, Claude Haiku 5.5 and local Qwen 3 4B on Ollama, MLflow, Keycloak, Docker and Google Cloud Run.
@@ -143,43 +143,52 @@ To put the app on the internet in your own Google Cloud project (free tiers, aut
 
 ## Results
 
-All numbers are from 2026-12-09 and are for the Briefing agents. A **key fact** is a number the briefing must show to
+All numbers are from 2026-12-10 and are for the Briefing agents. A **key fact** is a number the briefing must show to
 answer the question, counted only when it is visible, has the right direction and sits with the right territory. A
 **finding** is a conclusion: which territory moved, which way, and the verdict on each driver.
 
 | Brand, engine | Key facts, development | Key facts, held out | Findings, development | Findings, held out |
 | :- | :- | :- | :- | :- |
 | Cardiovela, scripted | 0.94 | 0.71 | 1.00 | 1.00 |
-| Cardiovela, agent on Haiku | 0.92 | 0.79 | 0.97 | 1.00 |
+| Cardiovela, agent on Haiku | 0.94 | 0.75 | 0.97 | 1.00 |
 | Lipidara, scripted | 0.89 | 0.82 | 1.00 | 1.00 |
-| Lipidara, agent on Haiku | 0.89 to 0.92 | 0.78 | 1.00 | 1.00 |
+| Lipidara, agent on Haiku | 0.92 | 0.82 | 1.00 | 1.00 |
 
 Our targets are 0.85 for key facts and 0.90 for findings. How to read the table:
 
 - **Development** is the 57 questions we built against. **Held out** is 16 questions written apart from the system
-  and run once. Nothing was tuned after the held-out run. Each number is one pass, except the Lipidara agent on
-  development, which is two.
+  and never tuned on. They were run once on 2026-12-09 and once more after the competitor change described below;
+  the scripted scores did not move and each agent score moved by one key fact. Each number is one pass. The Lipidara
+  agent's development number is a repeat: the first pass had one crashed briefing and scored 0.83.
 - **Key facts miss the target on every held-out run.** The development numbers are optimistic by 10 to 20 points.
 - **The findings scores say less than they seem to.** The expected answers and the engines follow the same written
   rules, so a score of 1.00 means "consistent with the stated assumptions", not "correct about the world".
 
-Because of that last point we built a separate test. We copy the data, plant one known cause (a promotion cut, a
-supply gap, an access change, a competitor gain, a feed fault, or nothing), and ask what changed.
+Because of that last point we built a separate test. We copy the data, plant a known cause (a promotion cut, a
+supply gap, an access change, a competitor gain, a feed fault, or nothing), and ask what changed. The table is the
+second set of 72 events. The scripted engine and the agent on Haiku gave the same counts on every line.
 
-| Planted | Events | Scripted | Agent on Haiku |
-| :- | -: | :- | :- |
-| Promotion, supply or access, medium or large | 18 | 18 named | 18 named |
-| Competitor, medium or large | 6 | 0 named | 0 named |
-| Feed fault | 8 | 8 flagged | 8 flagged |
-| Nothing, or a trap | 20 | 0 false causes | 0 false causes |
+| Planted | Events | Result, both engines |
+| :- | -: | :- |
+| One cause, medium or large: promotion, supply, access, competitor | 24 | 24 named, 6 of 6 for each kind |
+| One cause, too small to detect on purpose | 8 | 6 left alone, 2 small access changes named |
+| Feed fault | 8 | 8 flagged |
+| Nothing, or a trap | 20 | 0 false causes |
+| Two causes in the same territory and weeks | 12 | both named in 4, one in 8, none in 0 |
 
-The agents miss competitor events because of how the check is defined: it reads the rival's share before the period,
-so a gain that starts with the change is invisible to it. On one of those events both engines credited promotion
-instead, because calls happened to dip in the same weeks. That is the one wrong credit in 19. The other eight events
-were planted too small to detect on purpose: six were correctly left alone, and two small access changes were
-credited anyway. The agent matched the scripted engine on every line, which
-means the verdicts come from the shared checks, not from the model reasoning about causes on its own. The plants are
-single, clean causes. Real ones are messier.
+How to read it:
+
+- **The first set found a real miss, and we fixed it.** On the first 60 events both engines named 18 of 24 single
+  causes and 0 of 6 competitor gains, because the check read the rival's share only before the period. The check now
+  also reads the rival's own volume inside the period, and the briefing states that assumption.
+- **The second set is a fresh draw, but not fully independent for competitor.** Its competitor events are made the
+  same way as the ones the fix was built on; only the territories, weeks and sizes differ.
+- **Two causes at once is the weak spot.** Of 24 planted causes, 16 were named. Four of the eight misses are by
+  design: when the brand's own supply or access changed in the same weeks, a rival's gain is read as an effect of it.
+  The other four are a gap: promotion is never named beside an access change or a competitor gain.
+- **No cause was credited that was not planted**, in any event or in the control run on the unchanged data.
+- **The agent matched the scripted engine on every line**, which means the verdicts come from the shared checks, not
+  from the model reasoning about causes on its own. The plants are clean. Real causes are messier.
 
 The Forecast agent's 18 golden questions are drafts that its owners have not confirmed yet, so we publish no Forecast
 score. The app's Evaluation page shows the same numbers with each run behind them.
@@ -228,12 +237,12 @@ project is [`docs/team/TEAM.md`](docs/team/TEAM.md).
 Now: both agents run in the live app on two brands, with a scripted engine and an agent engine each, two-step
 sign-off for briefings, and an evaluation that reports development, held-out and planted-event results side by side.
 
-Unfinished: key facts are under target on the held-out questions and the misses have not been read yet. The
-competitor check cannot see a gain that starts inside the period. The Forecast golden questions still need their
-owners' review, and Lipidara has none yet. About one agent briefing in five stops at a step limit.
+Unfinished: key facts are under target on the held-out questions and the misses have not been read yet. When two
+causes overlap, promotion goes unnamed beside an access change or a competitor gain. The Forecast golden questions
+still need their owners' review, and Lipidara has none yet. About one agent briefing in five stops at a step limit.
 
-Next: read the held-out misses without tuning on them, decide the competitor definition, and write a second held-out
-set that includes plan, channel and specialty questions. [`docs/open-items.md`](docs/open-items.md) has the full list.
+Next: read the held-out misses without tuning on them, decide how overlapping causes are read, and write a second
+held-out set that includes plan, channel and specialty questions. [`docs/open-items.md`](docs/open-items.md) has the full list.
 
 ## Team and acknowledgements
 
