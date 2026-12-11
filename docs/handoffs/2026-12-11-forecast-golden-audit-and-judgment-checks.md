@@ -1,0 +1,33 @@
+---
+branch: main
+lane: forecast
+next: Sienna and Alvin review the Forecast findings and must-say drafts; then decide where the model plans or reviews the investigation (see "Next")
+---
+
+# Forecast: audited golden set, clean comparisons, and checks that can see judgment (2026-12-11)
+
+## Done
+
+- **Golden set** (pushed in `5d0aa56`): facts for all 18 Forecast cases, audited claim by claim against the data and the lane's rules. Record: `eval/golden/changes/2026-12-11-forecast-facts.md`.
+- **Engine rules** (`agents/forecast-explanation/forecast_agent/`): a control or peer territory has no episode of its own anywhere in the window, whatever territory the question names (`Case.with_own_episode`, `Case.peers`; the writer names any territory left out); national trends use final weeks only and name the provisional weeks set aside (`sql.monthly_national_pct`, `sql.provisional_national_weeks`). FM-Q3 now gives −325 (was −249), FM-Q5 14.3% (was 13.7%).
+- **Verdict cards**: `Case.cards()` puts each territory's direction and accepted and ruled-out drivers in `trajectory.cards`; `eval/harness/scorers._cards` reads them when an answer has no sections.
+- **Findings and must-say** on the Forecast cases, and a BM-Q2 correction (supply was not ruled out: Pacific, June). Record: `eval/golden/changes/2026-12-11-forecast-findings.md`.
+- Tests: `agents/forecast-explanation/tests/test_clean_controls_and_cards.py`, one in `eval/tests/test_definition.py`. Full suite 1,865 passed.
+
+## Results (one run each)
+
+| System | key facts | findings | false drivers | must-say |
+| :- | :- | :- | :- | :- |
+| `forecast_rules` | 1.000 | 0.986 | 0 | 0.944 |
+| `forecast_agent` (Haiku writes) | 1.000 | 0.986 | 0 | 0.889 |
+| `forecast_investigator` (Haiku investigates) | 0.981 | 0.944 | 0 | 0.870 |
+
+The model adds nothing measurable yet. Where it chooses (the investigator), it rejected Metacora for the week of 2026-08-24.
+
+## Next
+
+- Review the drafts (`reviewed: false`): findings and must-say on the 18 cases.
+- Gaps every engine shares, the place for a model to plan or review: Pacific's competitor test (CA-Q4), Labor Day just outside a window (CA-Q3), the second data case (CA-Q1), the Market access owner (BM-Q5).
+- The fcst-002 spec has not caught up with the clean-peer rule, the final-week trends or the cards; Sienna and Alvin own it.
+- The README's follow-up example ("drop South Central" gives −204 and −145) still holds: that is the analyst's override.
+- Drive master: carry both change records' corrections (Michael).

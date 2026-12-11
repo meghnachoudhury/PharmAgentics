@@ -55,4 +55,15 @@ facts:
   value: -37
   sql: select (select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-08-04' and DATE '2025-10-27') * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST') and week_start between DATE '2025-08-04' and DATE '2025-10-27')
   reviewed: true
+findings:
+- id: mid_atlantic_access
+  territory: MID_ATLANTIC
+  direction: down
+  drivers_supported:
+  - access
+  reviewed: false
+must_say:
+  phrases:
+  - Medicare Part D
+  reviewed: false
 source: docs/planning/user-stories.md#CA-Q5

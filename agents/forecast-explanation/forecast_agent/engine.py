@@ -103,6 +103,7 @@ class Case:
         self.drill_notes: list[dict] = []
         self.comparisons: dict[str, Comparison] = {}
         self.episodes: dict[str, Episode] = {}
+        self._found: list[Episode] | None = None  # every territory's episodes, before the scope's cut is applied
         self.abstained: str | None = None
         if self.dropped:
             self.decide("analyst", "drop_controls", ", ".join(name(t) for t in self.dropped),
@@ -144,11 +145,14 @@ class Case:
                 "variance": r.scalar(S.fva("variance_trx", weeks, cut)), "pct": r.scalar(S.pct_of_forecast(weeks, cut))}
 
     def screen(self, weeks=None) -> list[dict]:
-        """Each territory's miss, and its miss beyond what the other seven territories' rate predicts."""
+        """Each territory's miss, and its miss beyond what its clean peers' rate predicts.
+
+        Peers are the other territories with no episode of their own in these weeks (all seven if fewer than four are clean).
+        """
         weeks = weeks or self.usable or self.weeks
         out = []
         for t in T:
-            peers = [p for p in T if p != t]
+            peers = self.peers(t, weeks)
             f = self.reg.scalar(S.fva("forecast_trx", weeks, t)) or 0
             v = self.reg.scalar(S.fva("variance_trx", weeks, t)) or 0
             ex = self.reg.scalar(S.excess(t, weeks, peers)) or 0
@@ -159,7 +163,7 @@ class Case:
 
     # ---- stage 3: episode discovery (no hand-written calendar) ---------------------------------------
     def discover(self) -> list[Episode]:
-        if self.episodes:
+        if self._found is not None:
             return list(self.episodes.values())
         # Scan past the period on both sides so an episode's true start and end are known; keep the ones that touch it.
         lo = shift(self.weeks[0], -26) if self.weeks else self.first
@@ -170,6 +174,7 @@ class Case:
         found += self._access(lo, hi)
         found += self._competitor(self.weeks[-1] if self.weeks else hi)
         found += self._calendar()
+        self._found = found
         keep = [e for e in found if any(w in self.weeks for w in e.active)]
         if self.cut != "NATIONAL":
             keep = [e for e in keep if e.territory in (self.cut, "ALL")]
@@ -268,14 +273,25 @@ class Case:
                 for w, h in rows]
 
     # ---- stage 4: comparisons ------------------------------------------------------------------------
+    def with_own_episode(self, weeks: list[str], but: str | None = None) -> list[str]:
+        """Territories with a local episode of their own in any of these weeks, whatever the scope's cut.
+
+        A control has to be clean over the whole comparison window, so a territory touched in one week is out for all.
+        """
+        self.discover()
+        return sorted({e.territory for e in self._found or [] if e.territory not in ("ALL", but)
+                       and e.driver != "calendar" and any(w in weeks for w in e.active)})
+
+    def peers(self, territory: str, weeks: list[str]) -> list[str]:
+        """The territories a territory's miss is set against: the others with no episode of their own in these weeks
+        and not dropped by the analyst; all the others when fewer than four are clean."""
+        dirty = set(self.with_own_episode(weeks, territory)) | set(self.dropped)
+        clean = [p for p in T if p != territory and p not in dirty]
+        return clean if len(clean) >= 4 else [p for p in T if p != territory]
+
     def contaminated(self, ep: Episode, weeks: list[str]) -> list[str]:
         """Control territories with an episode of their own in these weeks."""
-        out = set()
-        for other in self.discover():
-            if other.id != ep.id and other.territory not in ("ALL", ep.territory) and other.driver != "calendar":
-                if any(w in weeks for w in other.active):
-                    out.add(other.territory)
-        return sorted(out)
+        return self.with_own_episode(weeks, ep.territory)
 
     def episode_weeks(self, ep: Episode) -> list[str]:
         return [w for w in self.usable if w in ep.active]
@@ -406,6 +422,48 @@ class Case:
     def abstain(self, reason: str, by: str) -> None:
         self.abstained = no_digits(reason)
         self.decide(by, "abstain", self.scope.period, self.abstained)
+
+    def cards(self) -> list[dict]:
+        """The investigation's verdicts as one card per territory: the direction of its miss over the usable weeks, the
+        drivers accepted for it, and the drivers ruled out (an episode rejected, or a detector that looked and found none).
+        A broad episode is the national card. An abstained case has no cards: its attribution is withheld."""
+        if self.abstained or not self.usable:
+            return []
+        kind = {"promotion": "promotion", "supply": "supply", "access": "access", "competitor": "competitor",
+                "calendar": "holiday"}
+        cards: dict[str, dict] = {}
+
+        def card(t: str) -> dict:
+            if t not in cards:
+                v = self.reg.scalar(S.fva("variance_trx", self.usable, t)) or 0
+                cards[t] = {"territory": t, "direction": "down" if v < 0 else "up" if v > 0 else "flat",
+                            "drivers_supported": [], "drivers_ruled_out": []}
+            return cards[t]
+
+        for e in self.episodes.values():
+            t = "NATIONAL" if e.territory == "ALL" else e.territory
+            if e.status == "accepted":
+                card(t)["drivers_supported"].append(kind[e.driver])
+            elif e.status == "rejected":
+                card(t)["drivers_ruled_out"].append(kind[e.driver])
+        for r in self.unexplained(self.screen()):
+            card(r["territory"])
+        card(self.cut)
+        flagged = {f["territory"] for f in self.flags} | {c for _, c in self.provisional_cuts}
+        anywhere = {kind[e.driver] for e in self._found or [] if any(w in self.usable for w in e.active)}
+        for t, c in cards.items():
+            if t == "NATIONAL":  # ruled out nationally: found in no territory in these weeks
+                c["drivers_ruled_out"] += [d for d in ("promotion", "supply", "access", "holiday") if d not in anywhere]
+                if not flagged:
+                    c["drivers_ruled_out"].append("data")
+                continue
+            seen = {kind[e.driver] for e in self.episodes.values() if e.territory == t}
+            c["drivers_ruled_out"] += [d for d in ("promotion", "supply", "access") if d not in seen]
+            if t not in flagged:
+                c["drivers_ruled_out"].append("data")
+        return [{**c, "drivers_supported": sorted(set(c["drivers_supported"])),
+                 "drivers_ruled_out": sorted(set(c["drivers_ruled_out"]) - set(c["drivers_supported"]))}
+                for c in cards.values()]
 
     def accepted(self) -> list[tuple[Episode, Comparison]]:
         return [(e, self.comparisons[e.comparison]) for e in self.episodes.values() if e.status == "accepted" and e.comparison]

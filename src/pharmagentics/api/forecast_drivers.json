@@ -2,9 +2,9 @@
  "labels": "draft",
  "systems": {
   "forecast_rules": {
-   "run_id": "476dcbae",
+   "run_id": "7236437b",
    "model": null,
-   "exported": "2026-11-20T20:08+00:00",
+   "exported": "2026-12-11T07:55+00:00",
    "metrics": {
     "driver_recall": 1.0,
     "false_drivers": 0,
@@ -45,7 +45,7 @@
      "got": [
       "access"
      ],
-     "seconds": 0.4
+     "seconds": 0.5
     },
     {
      "id": "gl-promotion-2026",
@@ -58,7 +58,7 @@
       "competitor",
       "promotion"
      ],
-     "seconds": 1.0
+     "seconds": 0.5
     },
     {
      "id": "pacific-supply-2026",
@@ -71,7 +71,7 @@
       "competitor",
       "supply"
      ],
-     "seconds": 1.0
+     "seconds": 0.5
     },
     {
      "id": "se-promotion-2026",
@@ -84,7 +84,7 @@
       "competitor",
       "promotion"
      ],
-     "seconds": 0.9
+     "seconds": 0.5
     },
     {
      "id": "national-launch-2026",
@@ -95,7 +95,7 @@
      "got": [
       "competitor"
      ],
-     "seconds": 1.0
+     "seconds": 0.5
     },
     {
      "id": "sc-gap-2026",
@@ -106,7 +106,7 @@
      "got": [
       "competitor"
      ],
-     "seconds": 4.0
+     "seconds": 0.7
     },
     {
      "id": "quiet-mountain-2025",
@@ -134,7 +134,7 @@
      "question": "Weeks of 2025-09-01 to 2025-11-24, Southeast: What explains the miss?",
      "expect": [],
      "got": [],
-     "seconds": 0.3
+     "seconds": 0.4
     },
     {
      "id": "se-straddle-2026",
@@ -147,7 +147,7 @@
       "competitor",
       "promotion"
      ],
-     "seconds": 1.0
+     "seconds": 0.5
     },
     {
      "id": "pacific-straddle-2026",
@@ -160,7 +160,7 @@
       "competitor",
       "supply"
      ],
-     "seconds": 1.0
+     "seconds": 0.5
     },
     {
      "id": "ne-contaminated-2026",
@@ -171,7 +171,7 @@
      "got": [
       "competitor"
      ],
-     "seconds": 0.9
+     "seconds": 0.4
     },
     {
      "id": "national-summer-2026",
@@ -182,7 +182,7 @@
      "got": [
       "competitor"
      ],
-     "seconds": 1.2
+     "seconds": 0.7
     },
     {
      "id": "ma-after-easing-2025",

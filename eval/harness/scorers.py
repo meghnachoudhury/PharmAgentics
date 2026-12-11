@@ -305,8 +305,11 @@ key_fact_recall_anywhere = _recall("anywhere", "Level A: the number appears anyw
 
 
 def _cards(outputs) -> list[dict]:
-    """Story cards that name a territory: `card` on sections numbered 3.N (core-011 plan)."""
+    """Story cards that name a territory: `card` on sections numbered 3.N (core-011 plan). An answer with no sections
+    (the Forecast systems) may give its verdicts as `trajectory.cards` in the same shape."""
     sections = outputs.get("sections") if isinstance(outputs, dict) else None
+    if not sections and isinstance(outputs, dict):
+        return [c for c in (outputs.get("trajectory") or {}).get("cards") or [] if isinstance(c, dict) and c.get("territory")]
     cards = []
     for section in sections or []:
         card = section.get("card") if isinstance(section, dict) else None

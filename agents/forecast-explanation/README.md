@@ -13,7 +13,7 @@ A model where the language is, code where the math is. The analyst asks in words
 | 1 | Read the question into period, territory and intent | **Model**, with code checking every field (keyword rules when no model is set or its reading is unusable) | `reader.py`, `scope.py` |
 | 2 | Confirm the scope card (intent, territory, weeks) | **Analyst** | UI |
 | 3 | Data gate: set aside provisional weeks; abstain if all are | Code | `engine.py` |
-| 4 | Miss, and each territory's miss beyond its peers | Code | `engine.py` |
+| 4 | Miss, and each territory's miss beyond its clean peers (the territories with no episode of their own in those weeks) | Code | `engine.py` |
 | 5 | Find episodes in the context tables (no hand-written calendar) | Code | `engine.py` |
 | 6 | Investigate: compare each episode with controls; accept or reject | **Rules** by default; the model only as the comparison arm | `policy.py` (`agent.py`) |
 | 7 | Robustness and confidence (can only lower it); split any gap with no driver by channel, specialty and plan | Code (**rules** choose the splits; the model only as an arm) | `engine.py`, `drill.py` |
@@ -27,7 +27,7 @@ Settings: `FORECAST_AGENT_MODEL` is the language model for steps 1, 8 and 10 (e.
 
 Speed on local Qwen (`models.py`): every Forecast model call keeps Qwen loaded for 30 minutes (`FORECAST_OLLAMA_KEEP_ALIVE`) and uses an 8,192-token context that fits an 8 GB Mac's GPU (`FORECAST_OLLAMA_NUM_CTX`), growing only for a long report prompt. Clear questions (explicit dates and a recognized question type) are read by code with no model call; vague ones ("last August", "this summer", "Q3") go to the model. The UI shows each step as it runs, with its time. Measured on an 8 GB M1 (2026-11-22): a suggested question is read in 0 s (was about a minute), a vague one in 8 to 29 s, an answer in 29 s (was 40), a report draft in 76 s (was about 150). `FORECAST_INVESTIGATOR=model` makes the model investigate too (trials only). With no model the whole pipeline still runs with the same numbers.
 
-Numbers: a local driver is the territory's miss beyond the control territories' rate over the episode's weeks; a launch is the brand's relative basket-share loss applied to the forecast; the usual bias is the pre-launch national error rate.
+Numbers: a local driver is the territory's miss beyond the control territories' rate over the episode's weeks (a control has no episode of its own anywhere in those weeks, whatever territory the question names, and the answer names any territory it left out; with fewer than four clean, all the others are used); a trend is computed on final weeks only, and the answer names the provisional weeks it left out; a launch is the brand's relative basket-share loss applied to the forecast; the usual bias is the pre-launch national error rate.
 
 ```powershell
 uv run python -m eval run --system forecast_rules --lane forecast                    # no model anywhere
@@ -38,6 +38,8 @@ uv run python -m eval drivers --system forecast_rules  # driver recovery; --syst
 ```
 
 Routes: `POST /api/forecast/scope` (read a question, run nothing; says who read it), `POST /api/forecast/ask` (start on the confirmed scope; answers at once with `job_status: running`), then `GET /api/forecast/runs/{id}` until `done`. The analyst view adds the live steps, the decision log, the comparisons and follow-ups; the leadership view keeps the summary, miss, attribution, unknowns and checks only.
+
+Verdict cards (2026-12-11): every answer's trajectory carries `cards`, one per territory with its direction and the drivers accepted and ruled out (an episode rejected, or a detector that found none), so `finding_recall` and `false_drivers` score the investigation. An abstained case has none.
 
 ### Reports and charts
 

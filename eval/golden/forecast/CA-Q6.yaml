@@ -37,4 +37,9 @@ facts:
   value: 104
   sql: select count(*) from (select week_start, sum(forecast_trx) filter (where territory_id <> 'NATIONAL') tf, sum(forecast_trx) filter (where territory_id = 'NATIONAL') nf, sum(actual_trx) filter (where territory_id <> 'NATIONAL') ta, sum(actual_trx) filter (where territory_id = 'NATIONAL') na from raw.forecast_vs_actual_weekly where product_id = 'BXA' group by week_start) where tf = nf and ta = na
   reviewed: true
+must_say:
+  phrases:
+  - issue week|issued
+  - sum|reconcile|ties
+  reviewed: false
 source: docs/planning/user-stories.md#CA-Q6

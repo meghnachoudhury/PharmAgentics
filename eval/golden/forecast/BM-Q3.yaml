@@ -77,4 +77,22 @@ facts:
   value: -136
   sql: select (select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') - ((select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '2026-03-02')) - ((select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') * ((select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-08-17' and DATE '2026-09-07' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) / (select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-02-02' and DATE '2026-02-23' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) - 1)) - (select sum(variance_trx) - sum(forecast_trx) * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST') and week_start = DATE '2026-08-24') from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-08-24')
   reviewed: true
+findings:
+- id: southeast_coverage_gap
+  territory: SOUTHEAST
+  direction: down
+  drivers_supported:
+  - promotion
+  reviewed: false
+- id: national_competitor
+  territory: NATIONAL
+  direction: down
+  drivers_supported:
+  - competitor
+  reviewed: false
+must_say:
+  phrases:
+  - residual|unexplained|not explained
+  - assume|assumes|assumption
+  reviewed: false
 source: docs/planning/user-stories.md#BM-Q3

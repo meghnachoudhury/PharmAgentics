@@ -153,13 +153,19 @@ class Writer:
             lines.append("Every cut in these weeks passes the feed checks; the actuals are final.")
         return "\n".join(lines)
 
+    @staticmethod
+    def _left_out(territory: str, peers: list[str]) -> str:
+        """Names the territories kept out of a comparison because each had an episode of its own in those weeks."""
+        out = [t for t in T if t != territory and t not in peers]
+        return f" ({_names(out)} left out: an episode of {'its' if len(out) == 1 else 'their'} own in these weeks)" if out else ""
+
     def where(self, top: int = 3) -> str:
         if self.cut != "NATIONAL":
-            peers = [t for t in T if t != self.cut]
+            peers = self.case.peers(self.cut, self.W)
             ex = self.c("screen_territories", S.excess(self.cut, self.W, peers), territory=self.cut)
             rp = self.c("screen_territories", S.pct_rate(self.W, peers), "pct1", scope="other territories")
-            return (f"The other territories missed by {rp} of forecast over the same weeks. Against their rate, "
-                    f"{name(self.cut)} is {ex} TRx beyond what they predict.")
+            return (f"The other territories{self._left_out(self.cut, peers)} missed by {rp} of forecast over the same weeks. "
+                    f"Against their rate, {name(self.cut)} is {ex} TRx beyond what they predict.")
         rows = self.case.screen(self.W)
         lines = []
         below = sum(1 for r in rows if r["miss"] < 0)
@@ -181,7 +187,7 @@ class Writer:
                  "other territories' rate predicts:"]
         for r in rows:
             t = r["territory"]
-            peers = [p for p in T if p != t]
+            peers = self.case.peers(t, self.W)
             v = self.c("screen_territories", S.fva("variance_trx", self.W, t), territory=t)
             p = self.c("screen_territories", S.pct_of_forecast(self.W, t), "pct1", territory=t)
             ex = self.c("screen_territories", S.excess(t, self.W, peers), territory=t)
@@ -408,8 +414,10 @@ class Writer:
             lines.append(f"The residual, {res} TRx, has no identified driver.")
         for r in self.case.unexplained(self.case.screen(self.W)):
             t = r["territory"]
-            ex = self.c("screen_territories", S.excess(t, self.W, [p for p in T if p != t]), territory=t)
-            lines.append(f"{name(t)} ran {ex} TRx beyond the other territories' rate with no visible driver in the context tables.")
+            peers = self.case.peers(t, self.W)
+            ex = self.c("screen_territories", S.excess(t, self.W, peers), territory=t)
+            lines.append(f"{name(t)} ran {ex} TRx beyond the other territories' rate{self._left_out(t, peers)} "
+                         "with no visible driver in the context tables.")
         untested = [e for e in self.case.episodes.values() if e.status == "candidate"]
         if untested:
             lines.append("Not tested: " + "; ".join(_pretty(e.label) for e in untested) + ".")
@@ -494,6 +502,10 @@ class Writer:
             parts.append(f"{start.isoformat()} to {last}: {p}")
             start = nxt
         lines.append("Since the launch, in two-month steps: " + "; ".join(parts) + ".")
+        held = [w for (w,) in self.case.reg.rows(S.provisional_national_weeks(launch, end))]
+        if held:
+            lines.append("Weeks whose national actual is still provisional are left out of these figures: "
+                         + ", ".join(held) + ".")
         lines.append("A persistent, broad gap that starts at the launch points to the competitor assumption, not to "
                      "one-off local shocks. This is a review trigger for Forecasting; this agent changes no forecast.")
         return "\n".join(lines)

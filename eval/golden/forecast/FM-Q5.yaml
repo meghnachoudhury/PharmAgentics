@@ -60,4 +60,16 @@ facts:
   value: -12.4
   sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-09-07' and DATE '2026-10-05'
   reviewed: true
+findings:
+- id: national_competitor
+  territory: NATIONAL
+  direction: down
+  drivers_supported:
+  - competitor
+  reviewed: false
+must_say:
+  phrases:
+  - competitor assumption|competitive assumption
+  - provisional
+  reviewed: false
 source: docs/planning/user-stories.md#FM-Q5

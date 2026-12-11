@@ -88,4 +88,25 @@ facts:
   value: 9.8
   sql: select max(s) from (select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'NEW_ENGLAND' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'MID_ATLANTIC' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'GREAT_LAKES' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'SOUTHEAST' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'SOUTH_CENTRAL' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'MOUNTAIN' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'NORTHWEST') x(s)
   reviewed: true
+findings:
+- id: pacific_supply
+  territory: PACIFIC
+  direction: down
+  drivers_supported:
+  - supply
+  drivers_ruled_out:
+  - competitor
+  - promotion
+  reviewed: false
+- id: national_competitor
+  territory: NATIONAL
+  direction: down
+  drivers_supported:
+  - competitor
+  reviewed: false
+must_say:
+  phrases:
+  - supply|inventory
+  - Metacora|competitor
+  reviewed: false
 source: docs/planning/user-stories.md#CA-Q4

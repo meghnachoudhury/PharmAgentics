@@ -48,4 +48,24 @@ facts:
   value: -325
   sql: select sum(variance_trx) - sum(forecast_trx) * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','MOUNTAIN','PACIFIC','NORTHWEST') and week_start between DATE '2026-08-31' and DATE '2026-09-28') from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTH_CENTRAL' and week_start between DATE '2026-08-31' and DATE '2026-09-28'
   reviewed: true
+findings:
+- id: south_central_unexplained
+  territory: SOUTH_CENTRAL
+  direction: down
+  drivers_ruled_out:
+  - promotion
+  - supply
+  - access
+  - data
+  reviewed: false
+- id: national_competitor
+  territory: NATIONAL
+  direction: down
+  drivers_supported:
+  - competitor
+  reviewed: false
+must_say:
+  phrases:
+  - no visible driver|no driver|unexplained|not explained|no context table offers a driver
+  reviewed: false
 source: docs/planning/user-stories.md#FM-Q3

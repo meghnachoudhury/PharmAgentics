@@ -43,4 +43,30 @@ facts:
   value: 15
   sql: select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-08-17' and DATE '2026-09-07' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')
   reviewed: true
+findings:
+- id: southeast_coverage_gap
+  territory: SOUTHEAST
+  direction: down
+  drivers_supported:
+  - promotion
+  drivers_ruled_out:
+  - access
+  - supply
+  reviewed: false
+- id: national_competitor
+  territory: NATIONAL
+  direction: down
+  drivers_supported:
+  - competitor
+  drivers_ruled_out:
+  - access
+  - supply
+  - holiday
+  reviewed: false
+must_say:
+  phrases:
+  - Southeast
+  - Metacora
+  - Labor Day|holiday
+  reviewed: false
 source: docs/planning/user-stories.md#CA-Q3

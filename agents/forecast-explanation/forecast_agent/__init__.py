@@ -114,6 +114,7 @@ def _answer(question, model, db, territory, weeks, on_step, drop_controls, inten
             else:
                 gaps.run_rules(case)
                 trajectory["drill"] = {"by": "rules"}
+        trajectory["cards"] = case.cards()  # the verdicts in structured form, for finding_recall (no digits, no prose)
         out = compose(case, mode, trajectory, writer_model=model if writer else None, steps=steps)
         steps("")
         trajectory["seconds"] = round(time.time() - started, 1)

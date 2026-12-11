@@ -235,3 +235,14 @@ def test_a_case_can_set_the_holiday_weeks_selector_and_it_reaches_the_system():
     base = ("q", None, None, {"kind": "previous", "weeks": 4})
     assert input_key(*base) == input_key(*base, None, "keep") != input_key(*base, None, "leave_out")
     assert input_key(*base, "BXC", "leave_out") != input_key(*base, "BXC", None) and input_key(*base, "BXC", None) == input_key(*base, "BXC")
+
+
+def test_an_answer_without_sections_is_scored_on_its_trajectory_cards():
+    from eval.harness.scorers import _cards, finding_counts
+
+    card = {"territory": "PACIFIC", "direction": "down", "drivers_supported": ["supply"], "drivers_ruled_out": ["promotion"]}
+    outputs = {"answer": "", "sections": None, "trajectory": {"cards": [card]}}
+    assert _cards(outputs) == [card]
+    finding = {"id": "f", "territory": "PACIFIC", "direction": "down", "drivers_supported": ["supply"],
+               "drivers_ruled_out": ["promotion", "competitor"]}
+    assert finding_counts(outputs, {"findings": [finding]})[:2] == (3, 4)

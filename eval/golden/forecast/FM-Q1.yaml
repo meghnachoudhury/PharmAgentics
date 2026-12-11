@@ -52,4 +52,8 @@ facts:
   reviewed: true
   value: -20.2
   sql: select 100 * variance_trx / forecast_trx from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
+must_say:
+  phrases:
+  - 4 weeks|four weeks|4-week|issued
+  reviewed: false
 source: docs/planning/user-stories.md#FM-Q1

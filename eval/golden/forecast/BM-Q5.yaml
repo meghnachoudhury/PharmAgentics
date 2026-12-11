@@ -33,4 +33,10 @@ facts:
   value: 60
   sql: select sum(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-09-07'
   reviewed: true
+must_say:
+  phrases:
+  - Forecasting
+  - Sales|sales leadership
+  - access
+  reviewed: false
 source: docs/planning/user-stories.md#BM-Q5

@@ -75,4 +75,15 @@ facts:
   value: 624
   sql: select sum(t) from (select any_value(trx) t from raw.rx_weekly where week_start = DATE '2026-07-06' and territory_id = 'GREAT_LAKES' and product_id = 'BXA' group by plan_id, hcp_specialty)
   reviewed: true
+findings:
+- id: new_england_withheld
+  territory: NEW_ENGLAND
+  withheld: true
+  reviewed: false
+must_say:
+  phrases:
+  - provisional
+  - missing
+  - duplicate|duplicated
+  reviewed: false
 source: docs/planning/user-stories.md#CA-Q1

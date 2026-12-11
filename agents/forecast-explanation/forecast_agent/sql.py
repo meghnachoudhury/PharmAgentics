@@ -129,8 +129,14 @@ def context_mean(table: str, col: str, weeks, terr: str, scale: float = 1.0) -> 
 
 
 def monthly_national_pct(start: str, end: str) -> str:
+    """The national miss as a share of forecast over final weeks only: a provisional actual never enters a trend."""
     return (f"select 100.0 * sum(variance_trx) / nullif(sum(forecast_trx), 0) from {FVA} where product_id = '{brand()}' "
-            f"and territory_id = 'NATIONAL' and week_start between DATE '{start}' and DATE '{end}'")
+            f"and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start between DATE '{start}' and DATE '{end}'")
+
+
+def provisional_national_weeks(start: str, end: str) -> str:
+    return (f"select week_start::varchar from {FVA} where product_id = '{brand()}' and territory_id = 'NATIONAL' "
+            f"and actual_is_provisional = 1 and week_start between DATE '{start}' and DATE '{end}' order by 1")
 
 
 # ---- segment splits (where an unexplained gap sits) ---------------------------------------------------------------
