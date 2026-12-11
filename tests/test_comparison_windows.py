@@ -130,3 +130,16 @@ def test_the_forecast_reading_of_written_dates_is_unchanged():
     from pharmagentics.tools.window import parse
 
     assert parse("Why did Southeast change in the week of Aug 24, 2026?", "2024-10-14", "2026-10-05")["weeks"] == ["2026-10-05"]
+
+
+@pytest.mark.parametrize("written,iso", [
+    ("from July 6 to August 31, 2026", "from 2026-07-06 to 2026-08-31"),
+    ("Jul 6 - Aug 31 2026", "2026-07-06 to 2026-08-31"),
+    ("Dec 28 to Jan 4, 2027", "2026-12-28 to 2027-01-04"),  # the first date takes the year before
+    ("July 6, 2026 to Aug 31, 2026", "2026-07-06 to 2026-08-31"),
+    ("Feb 30 to Mar 2, 2026", "Feb 30 to 2026-03-02"),  # not a real day: left as written
+])
+def test_a_range_with_its_year_written_once_reads_both_dates(written, iso):
+    from pharmagentics.tools.window import written_dates_to_iso
+
+    assert written_dates_to_iso(written) == iso

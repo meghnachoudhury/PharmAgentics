@@ -32,6 +32,15 @@ The model adds nothing measurable yet. Where it chooses (the investigator), it r
 - Question reading (40 paraphrases) is unchanged on rules and Haiku. Two older Haiku misses read "July 6 to August 31, 2026" as one week (the first date has no year); worth its own fix.
 - `eval gate` prints `key_fact_recall_pooled` and `finding_recall_pooled` as "missing on one run" for Forecast runs (also before this change): the headline is not compared for this lane yet.
 
+## Also: dates and the gate (later the same day)
+
+- `written_dates_to_iso` reads a range whose year is written once ("July 6 to August 31, 2026"); shared with Briefing. Question reading: Haiku periods 0.95 to 1.0, rules 0.60 to 0.65.
+- `pooled_metrics` pools the Forecast cases when a run has no Briefing cases, so `eval gate` compares Forecast's `key_fact_recall_pooled` and `finding_recall_pooled`. Pooled baselines: scripted `f525349f` (rescored from `860a9f5c`), agent `a7b4e05b` (rescored from `be50730a`). Forecast findings are drafts but now gated: after changing one, rescore the baseline before gating.
+
+## Also: CI fix for be50f3e
+
+- `be50f3e` failed CI (`integration`, pytest): `tests/test_forecast_measured.py` asks "Q2 2026", which the rules could not read. They used to fall back to the latest week (the wrong period); after the no-period change they asked back. The Forecast rules now read "Q1" to "Q4 YYYY" (`scope._quarter`), and the ask-back report carries `usable_weeks`, `sections` and `abstained` like any abstained report. Lesson: run the whole suite (`uv run pytest -q`, as CI does) before a push, not only the related files.
+
 ## Next
 
 - Review the drafts (`reviewed: false`): findings and must-say on the 18 cases.

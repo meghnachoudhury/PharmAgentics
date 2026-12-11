@@ -298,3 +298,10 @@ def test_the_export_carries_counts_only(tmp_path):
     assert below["key_fact_recall"]["needs"] == {"plan_cut": 1, "segment_pct": 1} and below["key_fact_recall"]["missed"] == 1
     assert "below" not in rows["C-2"]  # at or over target: no key
     assert "seg_pct" not in str(block) and "plan_trx" not in str(block)  # no fact IDs leave the store
+
+
+def test_a_forecast_only_run_pools_its_forecast_cases():
+    cases = [_case("f1", facts=[("x", 3860), ("y", 4729)], lane="forecast"), _case("f2", facts=[("z", 481)], lane="forecast")]
+    out = pooled_metrics(cases, {_key("f1"): {"answer": "3,860 and 4,729"}, _key("f2"): {"answer": "nothing"}}, _key)
+    assert out["key_fact_recall_pooled"] == round(2 / 3, 4) and out["key_fact_fallback_cases"] == 2.0
+    assert "over_word_budget" not in out  # word budgets are Briefing's

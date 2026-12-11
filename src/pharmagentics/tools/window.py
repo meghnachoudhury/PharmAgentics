@@ -16,6 +16,9 @@ _MONTH = r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"
 _MDY = re.compile(rf"\b{_MONTH} (\d{{1,2}})(?:st|nd|rd|th)?,? (\d{{4}})\b", re.I)  # Aug 24, 2026 / August 24th 2026
 _DMY = re.compile(rf"\b(\d{{1,2}}) {_MONTH},? (\d{{4}})\b", re.I)  # 24 Aug 2026
 _SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")  # 8/24/2026, month first (US)
+# A range whose year is written once, at the end: "July 6 to August 31, 2026", "Jul 6 - Aug 31 2026". The first date
+# takes the second's year (the year before when its month comes later, as in "Dec 28 to Jan 4, 2027").
+_MD_RANGE = re.compile(rf"\b{_MONTH} (\d{{1,2}})(?:st|nd|rd|th)?(\s*(?:to|through|until|-|–|—)\s*){_MONTH} (\d{{1,2}})(?:st|nd|rd|th)?,? (\d{{4}})\b", re.I)
 _PROMOTION = re.compile(
     r"\b(?:campaigns?|promotions?|promotional|reach(?:ed|ing)?|respond(?:ed|ing)?|response|"
     r"lift|spend|next dollar|return on investment|ROI)\b", re.I
@@ -82,9 +85,17 @@ def _as_iso(year: int, month: int, day: int, written: str) -> str:
         return written  # not a real day (Feb 30): left as written, so it is not read as a week
 
 
+def _range_to_iso(m: re.Match) -> str:
+    year, first_month, last_month = int(m[6]), _MONTHS[m[1][:3].lower()], _MONTHS[m[4][:3].lower()]
+    start = _as_iso(year - (first_month > last_month), first_month, int(m[2]), "")
+    end = _as_iso(year, last_month, int(m[5]), "")
+    return f"{start} to {end}" if start and end else m[0]
+
+
 def written_dates_to_iso(text: str) -> str:
     """Dates as the app prints them ("Aug 24, 2026") and the common written forms, rewritten as ISO days, so the reader
     takes the week the user typed instead of falling back to the latest one (UAT review 2026-11-27, C-6)."""
+    text = _MD_RANGE.sub(_range_to_iso, text)
     text = _MDY.sub(lambda m: _as_iso(int(m[3]), _MONTHS[m[1].lower()], int(m[2]), m[0]), text)
     text = _DMY.sub(lambda m: _as_iso(int(m[3]), _MONTHS[m[2].lower()], int(m[1]), m[0]), text)
     return _SLASH.sub(lambda m: _as_iso(int(m[3]), int(m[1]), int(m[2]), m[0]), text)

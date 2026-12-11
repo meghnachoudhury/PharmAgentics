@@ -270,17 +270,20 @@ def _pooled_findings(cases, answered: dict, input_key) -> float | None:
 
 
 def pooled_metrics(cases, answered: dict, input_key) -> dict[str, float]:
-    """Report-only run metrics for the Briefing cases (core-011 FR-019, FR-020): pooled key-fact and finding recall,
-    whether each meets its target (1.0 or 0.0), and the count of cases whose brief is over the word budget."""
+    """Run metrics over one lane's cases (core-011 FR-019, FR-020): pooled key-fact and finding recall, whether each
+    meets its target (1.0 or 0.0), and the count of cases whose brief is over the word budget. The Briefing cases when the
+    run has any (so a mixed run reads as it always has); otherwise the Forecast cases, so a `--lane forecast` run has a
+    pooled headline the gate can compare (2026-12-11)."""
     briefing = [c for c in cases if c.lane == "briefing"]
+    pooled_cases = briefing or [c for c in cases if c.lane == "forecast"]
     out: dict[str, float] = {}
-    levels, fallback = _pooled_key_fact_levels(briefing, answered, input_key)
+    levels, fallback = _pooled_key_fact_levels(pooled_cases, answered, input_key)
     if levels:
         for level in LEVELS:  # the headline `key_fact_recall_pooled` is level C, anchored
             out[LEVEL_POOLED[level]] = levels[level]
         out["key_fact_target_met"] = float(levels["anchored"] >= TARGETS["key_fact_recall"])
         out["key_fact_fallback_cases"] = float(fallback)  # cases scored on the answer text for want of sections
-    if (pooled := _pooled_findings(briefing, answered, input_key)) is not None:
+    if (pooled := _pooled_findings(pooled_cases, answered, input_key)) is not None:
         out["finding_recall_pooled"] = pooled
         out["finding_target_met"] = float(pooled >= TARGETS["finding_recall"])
     if briefing:
