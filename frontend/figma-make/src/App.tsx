@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { Toaster, toast } from "sonner"
 import { Avatar, BrandMark, DocIcon, Icon, InView, Notice, RollIn, longDates, modelName, plainModels, plainValue, useModalFocus, type IconName } from "./agent/primitives"
 import { TelemetryWorkspace } from "./Telemetry"
@@ -32,7 +33,7 @@ import {
 import {
   addReportRun, askFollowup, askForecast, forecastContext, createReport, draftReport, listReports, openReport, pinFollowup,
   removeReportRun, restoreReportVersion, reviewReport, submitReport, unpinFollowup, type ReportSummary, type ReportView, type Recipient, type Reviewer, forecastScope, listForecasts, openForecast, reviewForecast, submitForecast,
-  type ForecastContext, type ForecastEngine, type ForecastRun, type ForecastScope, type ForecastSummary,
+  type Cite, type ForecastContext, type ForecastEngine, type ForecastRun, type ForecastScope, type ForecastSummary,
 } from "./agent/forecastApi"
 
 // The backend implements a scripted WEEKLY BRIEF with role-based views (core-007). The server
@@ -81,7 +82,10 @@ const TRAIL_WORD: Record<string, string> = {sent: "sent it for sign-off", return
 // `flagged`: claims the Insights Manager marked as wrong (the analyst reads them on a returned brief). `marking`: the Insights
 // Manager's own marks while a brief waits for sign-off, by claim index; they leave with the return.
 type Marking = {flags: Record<number, string>, onToggle: (claim: number) => void, onNote: (claim: number, note: string) => void}
-function EvidenceDrawer({result, selectedId, onClose, flagged = [], marking}: {result: BriefingResult, selectedId: string, onClose: () => void, flagged?: ClaimFlag[], marking?: Marking}) {
+// The evidence a drawer lists: a brief's, or a Forecast answer's (no event log: it has no producers line).
+type EvidenceSource = Pick<BriefingResult, "claims" | "evidence" | "data_version"> & {events?: BriefingResult["events"]}
+
+function EvidenceDrawer({result, selectedId, onClose, flagged = [], marking}: {result: EvidenceSource, selectedId: string, onClose: () => void, flagged?: ClaimFlag[], marking?: Marking}) {
   const made = (id: string) => producers(result.events, result.claims, id)
   const [id, setId] = useState(selectedId)
   useEffect(() => setId(selectedId), [selectedId])
@@ -326,11 +330,14 @@ function KpiBoxes({k}: {k: Kpis}) {
     <p className="mt-1.5 text-xs text-muted">{k.scope}{k.miss_pct !== undefined ? ` · ${Math.abs(k.miss_pct).toFixed(1)}% ${k.miss < 0 ? "below" : "above"} forecast` : ""}</p></InView>
 }
 
-function SectionText({text, charts, kpis, passages}: {text: string, charts?: Record<string, ChartSpec>, kpis?: Record<string, Kpis>, passages?: Record<string, { title: string; text: string }>}) {
+function SectionText({text, charts, kpis, passages, citing}: {text: string, charts?: Record<string, ChartSpec>, kpis?: Record<string, Kpis>, passages?: Record<string, { title: string; text: string }>, citing?: ForecastCiting}) {
   const out: ReactNode[] = []
-  let items: string[] = []
-  const flush = () => { if (items.length) { out.push(<ul key={`u${out.length}`} className="list-disc space-y-1 pl-5">{items.map((t,i)=><li key={i}>{t}</li>)}</ul>); items = [] } }
+  let items: [number, number][] = []  // list items as [start, end) in `text`, so their numbers keep their citations
+  const flush = () => { if (items.length) { out.push(<ul key={`u${out.length}`} className="list-disc space-y-1 pl-5">{items.map(([a,b],i)=><li key={i}>{citedSlice(text, citing, a, b)}</li>)}</ul>); items = [] } }
+  let at = 0
   text.split("\n").forEach((line, i) => {
+    const start = at
+    at += line.length + 1
     // The investigation's own verified passage, inserted by code: shown as a quoted block with its heading.
     const passage = /^\s*\[\[block (F\d+) ([a-z_]+)\]\]\s*$/.exec(line)
     if (passage) { flush(); const p = passages?.[`${passage[1]} ${passage[2]}`]; if (p) out.push(<div key={`b${i}`} className="border-l-2 border-rule pl-4"><p className="text-xs font-medium uppercase tracking-[0.06em] text-muted">{p.title}</p><SectionText text={p.text}/></div>); return }
@@ -338,7 +345,7 @@ function SectionText({text, charts, kpis, passages}: {text: string, charts?: Rec
     if (boxes) { flush(); const k = kpis?.[boxes[1]]; if (k) out.push(<KpiBoxes key={`k${i}`} k={k}/>); return }
     const marker = /^\s*\[\[chart (F\d+) ([a-z]+)\]\]\s*$/.exec(line)
     if (marker) { flush(); const spec = charts?.[`${marker[1]} ${marker[2]}`]; if (spec) out.push(<ForecastChart key={`c${i}`} spec={spec}/>); return }
-    if (line.startsWith("- ")) items.push(line.slice(2)); else { flush(); if (line.trim()) out.push(<p key={`p${i}`}>{line}</p>) } })
+    if (line.startsWith("- ")) items.push([start + 2, start + line.length]); else { flush(); if (line.trim()) out.push(<p key={`p${i}`}>{citedSlice(text, citing, start, start + line.length)}</p>) } })
   flush()
   return <div className="mt-2 space-y-3 text-sm leading-relaxed">{out}</div>
 }
@@ -495,7 +502,7 @@ function followupExamples(report: ForecastRun["report"]): string[] {
 
 const PINNABLE_OPS = new Set(["rerun", "weekly", "explain", "chart", "drill"])
 
-function ForecastFollowups({run, onAsk, onOpen, onPin}: {run: ForecastRun, onAsk: (q: string) => Promise<void>, onOpen: (id: string) => void, onPin?: (followupId: string, pin: boolean) => Promise<void>}) {
+function ForecastFollowups({run, onAsk, onOpen, onPin, onSource}: {run: ForecastRun, onAsk: (q: string) => Promise<void>, onOpen: (id: string) => void, onPin?: (followupId: string, pin: boolean) => Promise<void>, onSource?: (source: EvidenceSource, evidenceId: string) => void}) {
   const [text,setText] = useState("")
   const [sending,setSending] = useState(false)
   const send = async (q: string) => { if (q.trim().length < 3) return; setSending(true); try { await onAsk(q.trim()); setText("") } finally { setSending(false) } }
@@ -505,7 +512,7 @@ function ForecastFollowups({run, onAsk, onOpen, onPin}: {run: ForecastRun, onAsk
     <p className="mt-1 text-xs text-muted">Ask about this answer: rerun it elsewhere, drop control territories, explain a decision, show it by week, plot it, or split an unexplained gap. Code computes every number. {run.report.abstained ? "This answer attributes nothing, so it has no report; a rerun on settled weeks can have one." : "The investigation above always goes into this question's report; pin the follow-ups you want in it too."}</p>
     {!!items.length && <ol className="mt-4 space-y-4">{items.map(f=><li key={f.id} className="text-sm">
       <p className="font-medium">{f.question}</p>
-      {f.status === "running" ? <p className="mt-1 text-muted">Working…</p> : <div className="mt-1 rounded-lg bg-paper px-3 py-2">{f.chart && f.op === "chart" ? <ForecastChart spec={f.chart}/> : <><SectionText text={f.answer ?? ""}/>{f.chart && <div className="mt-2"><ForecastChart spec={f.chart}/></div>}</>}<div className="mt-2 flex flex-wrap gap-4 text-xs">{f.child_run_id && <button type="button" onClick={()=>onOpen(f.child_run_id!)} className="text-primaryink hover:underline">Open the full rerun</button>}
+      {f.status === "running" ? <p className="mt-1 text-muted">Working…</p> : <div className="mt-1 rounded-lg bg-paper px-3 py-2">{f.chart && f.op === "chart" ? <ForecastChart spec={f.chart}/> : <><SectionText text={f.answer ?? ""} citing={onSource && f.evidence?.length ? {cites: f.cites, claims: f.claims, onOpen: id=>onSource({claims: f.claims ?? [], evidence: f.evidence ?? [], data_version: run.report.data_version ?? null}, id)} : undefined}/>{f.chart && <div className="mt-2"><ForecastChart spec={f.chart}/></div>}</>}<div className="mt-2 flex flex-wrap gap-4 text-xs">{f.child_run_id && <button type="button" onClick={()=>onOpen(f.child_run_id!)} className="text-primaryink hover:underline">Open the full rerun</button>}
         {onPin && f.status === "done" && f.op && PINNABLE_OPS.has(f.op) && (run.pins?.includes(f.id)
           ? <button type="button" onClick={()=>void onPin(f.id, false)} className="text-primaryink">Pinned to the report · unpin</button>
           : <button type="button" onClick={()=>void onPin(f.id, true)} className="text-muted hover:text-ink">Pin to the report</button>)}</div></div>}
@@ -523,6 +530,13 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
   const running = run.job_status === "running"
   const elapsed = useElapsed(running)
   const analystView = run.view === "analyst"
+  // Analyst view: each number opens the query behind it (as in the brief). A leader's run carries no evidence.
+  const [source, setSource] = useState<{from: EvidenceSource, id: string} | null>(null)
+  const own: EvidenceSource | null = analystView && run.evidence?.length ? {claims: run.claims ?? [], evidence: run.evidence, data_version: report.data_version ?? null} : null
+  const citing = (cites?: Cite[]): ForecastCiting | undefined => own ? {cites, claims: own.claims, onOpen: id=>setSource({from: own, id})} : undefined
+  const sourceOf = (ids?: string[]) => own && ids?.[0] && own.evidence.some(e=>e.id === ids[0]) ? ids[0] : null
+  const summaryShown = report.summary ? (report.summary.startsWith(report.headline) ? report.summary.slice(report.headline.length).trim() : report.summary) : ""
+  const summaryFrom = report.summary ? report.summary.indexOf(summaryShown) : 0
   if (run.job_status === "failed") return <Notice tone="error" role="alert">The investigation failed: {run.job_error ?? "unknown error"}. Ask again, or rephrase the question.</Notice>
   return <div className="space-y-4 pa-sequence">
     <article className="pa-panel rounded-xl border border-rule bg-sheet p-6">
@@ -534,22 +548,24 @@ function ForecastQuestionReport({run, onFollowup, onOpen, onPin}: {run: Forecast
       {report.abstained && !running && <Flag className="mt-3">{report.out_of_scope ? "Out of scope" : "Attribution paused"}</Flag>}
       <h2 className="mt-2 text-2xl">{running ? "Investigating…" : report.headline}</h2>
       {!running && report.week_start && <p className="mt-1.5 text-sm text-muted">{labelTerritory(report.territory_id)} · {report.window_weeks === 1 ? `week of ${labelWeek(report.week_start)}` : `${report.window_weeks} weeks from ${labelWeek(report.week_start)}`}{report.set_aside_weeks?.length ? ` · ${report.set_aside_weeks.length} provisional week${report.set_aside_weeks.length > 1 ? "s" : ""} set aside` : ""}</p>}
-      {!running && report.forecast_trx !== null && report.forecast_trx !== undefined && <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{[["Forecast",report.forecast_trx],["Actual",report.actual_trx],["Miss",report.variance_trx]].map(([label,value],i)=><div key={String(label)} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums"><RollIn key={formatNumber(value as number | null)} text={formatNumber(value as number | null)}/></dd></div>)}</dl>}
-      {!running && report.summary && report.summary.trim() !== report.headline.trim() && <p className="mt-4 text-sm leading-relaxed">{report.summary.startsWith(report.headline) ? report.summary.slice(report.headline.length).trim() : report.summary}</p>}
+      {!running && report.forecast_trx !== null && report.forecast_trx !== undefined && <dl className="mt-5 grid grid-cols-3 divide-x divide-rule border-y border-rule">{([["Forecast",report.forecast_trx,"forecast"],["Actual",report.actual_trx,"actual"],["Miss",report.variance_trx,"variance"]] as const).map(([label,value,key])=>{ const eid = sourceOf(report.kpi_evidence?.[key]); return <div key={label} className="px-4 py-3 first:pl-0"><dt className="text-xs text-muted">{label} TRx</dt><dd className="mt-0.5 font-display text-2xl font-bold tabular-nums">{eid ? <ClaimLink value={formatNumber(value)} evidenceId={eid} onOpen={id=>setSource({from: own!, id})}/> : <RollIn key={formatNumber(value)} text={formatNumber(value)}/>}</dd></div> })}</dl>}
+      {!running && report.summary && report.summary.trim() !== report.headline.trim() && <p className="mt-4 text-sm leading-relaxed">{citedSlice(report.summary, citing(report.summary_cites), summaryFrom, summaryFrom + summaryShown.length)}</p>}
       {running && <div className="mt-4 space-y-3">
         <p className="text-sm text-muted">Working for {elapsed} s. Steps appear as they finish; every number is computed by code.{run.progress?.some(s=>s.result === "with the model") ? ' The steps marked "with the model" take the longest.' : ""}</p>
         {analystView && !!run.progress?.length && <StepList progress={run.progress}/>}
       </div>}
     </article>
     {!running && !!report.charts_shown?.length && <section className="space-y-3">{report.charts_shown.map(k=>report.charts?.[k] && <ForecastChart key={k} spec={report.charts[k]} standalone/>)}{analystView && <p className="text-xs text-muted">{report.charts_by === "model" ? "Chart chosen by the model for this question; drawn from the answer's own numbers." : "Default chart for this kind of question; drawn from the answer's own numbers."}</p>}</section>}
-    {!running && !!report.drivers.length && <InView as="section" className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">Drivers</span></h3><ul className="mt-2 divide-y divide-rule">{report.drivers.map(d=><li key={(d.label ?? d.driver) + d.impact_trx} className="py-2.5 text-sm"><div className="flex flex-wrap items-baseline justify-between gap-2"><span>{d.label ?? d.driver}</span><span className="tabular-nums text-muted"><span className="text-ink"><RollIn key={formatNumber(d.impact_trx)} text={formatNumber(d.impact_trx)}/> TRx</span> · <span className={CONF_TONE[d.confidence] ?? ""}>{d.confidence}</span></span></div>{analystView && !!d.confidence_reasons?.length && <p className="mt-1 text-xs text-muted">{d.confidence_reasons.join("; ")}</p>}</li>)}
+    {!running && !!report.drivers.length && <InView as="section" className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">Drivers</span></h3><ul className="mt-2 divide-y divide-rule">{report.drivers.map(d=>{ const eid = sourceOf(d.evidence_ids); return <li key={(d.label ?? d.driver) + d.impact_trx} className="py-2.5 text-sm"><div className="flex flex-wrap items-baseline justify-between gap-2"><span>{d.label ?? d.driver}</span><span className="tabular-nums text-muted"><span className="text-ink">{eid ? <ClaimLink value={formatNumber(d.impact_trx)} evidenceId={eid} onOpen={id=>setSource({from: own!, id})}/> : <RollIn key={formatNumber(d.impact_trx)} text={formatNumber(d.impact_trx)}/>} TRx</span> · <span className={CONF_TONE[d.confidence] ?? ""}>{d.confidence}</span></span></div>{analystView && !!d.confidence_reasons?.length && <p className="mt-1 text-xs text-muted">{d.confidence_reasons.join("; ")}</p>}</li> })}
       {report.bias_trx !== null && report.bias_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm text-muted"><span>Usual forecast bias</span><span className="tabular-nums"><RollIn key={formatNumber(report.bias_trx)} text={formatNumber(report.bias_trx)}/> TRx</span></li>}
       {report.residual_trx !== null && report.residual_trx !== undefined && <li className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><span>Unexplained residual</span><span className="tabular-nums"><RollIn key={formatNumber(report.residual_trx)} text={formatNumber(report.residual_trx)}/> TRx</span></li>}</ul></InView>}
-    {!running && report.sections?.map(sec=><section key={sec.id} className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3><SectionText text={sec.text}/></section>)}
+    {!running && report.sections?.map(sec=><section key={sec.id} className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">{sec.title}</span></h3><SectionText text={sec.text} citing={citing(sec.cites)}/></section>)}
     {!running && analystView && !!report.decisions?.length && <section className="pa-panel rounded-xl border border-rule bg-sheet p-6"><h3 className="text-lg font-bold leading-[1.6]"><span className="pa-mark">How the investigation decided</span></h3><p className="mt-1 text-xs text-muted">Each decision, who made it and why. Reasons are words only: the agent cannot write a number.</p><ol className="mt-3 space-y-2">{report.decisions.map((d,i)=><li key={i} className="text-sm"><span className={`${TAG} mr-2 ${d.by.startsWith("agent") ? "border-edge text-ink" : "border-rule text-muted"}`}>{d.by}</span><span className="font-medium">{d.action.replace(/_/g, " ")}</span> <span className="text-muted">{d.target}</span><p className="mt-0.5 text-muted">{d.reason}</p></li>)}</ol></section>}
     {!running && analystView && !!report.comparisons?.length && <details className="pa-panel rounded-xl border border-rule bg-sheet p-6"><summary className="cursor-pointer text-sm font-semibold">Comparisons run ({report.comparisons.length})</summary><ul className="mt-3 space-y-3 text-xs">{report.comparisons.map(c=><li key={c.id}><p className="font-medium">{c.id} · {c.episode} · {c.method.replace(/_/g, " ")}{c.flags.length ? ` · flags: ${c.flags.join(", ")}` : ""}</p>{!!c.controls.length && <p className="text-muted">Controls: {c.controls.map(labelTerritory).join(", ")}</p>}<p className="text-muted tabular-nums">{Object.entries(c.stats).flatMap(([k,v])=>v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Record<string, unknown>) : [[k,v] as [string, unknown]]).filter(([,v])=>v !== null && v !== undefined && typeof v !== "object").map(([k,v])=>`${k.replace(/_/g, " ")} ${String(v)}`).join(" · ")}</p></li>)}</ul></details>}
     {!running && analystView && !report.abstained && report.verification?.checks && <p className="text-xs text-muted">Verification {report.verification.verdict}: {report.verification.checks.map(c=>`${c.detail} (${c.status})`).join("; ")}.</p>}
-    {!running && analystView && run.job_status === "done" && onFollowup && onOpen && <ForecastFollowups run={run} onAsk={onFollowup} onOpen={onOpen} onPin={onPin}/>}
+    {!running && analystView && run.job_status === "done" && onFollowup && onOpen && <ForecastFollowups run={run} onAsk={onFollowup} onOpen={onOpen} onPin={onPin} onSource={own ? (from, id)=>setSource({from, id}) : undefined}/>}
+    {/* On the body: the answer's column animates (a transform), which would pin a fixed drawer to the column */}
+    {source && createPortal(<EvidenceDrawer result={source.from} selectedId={source.id} onClose={()=>setSource(null)}/>, document.body)}
   </div>
 }
 
@@ -1424,6 +1440,30 @@ function FlowPanel({flow, triage}: {flow: Stage[], triage?: TriageRecord | null}
   </details>
 }
 
+// One number as a link to its source: the same look as the brief's inline citations.
+function ClaimLink({value, evidenceId, onOpen}: {value: string, evidenceId: string, onOpen: (evidenceId: string) => void}) {
+  return <button type="button" onClick={()=>onOpen(evidenceId)} title={`Source ${evidenceId}: open the query behind ${value}`} aria-label={`${value}, evidence ${evidenceId.replace(/^e/, "")}`}
+    className="rounded-sm font-medium underline decoration-primaryink/40 decoration-dotted underline-offset-4 hover:bg-primarybg focus:bg-primarybg">{value}<span className="sr-only"> </span><sup aria-hidden="true" className="pa-fn ml-px select-none font-mono text-[9px] font-normal text-primaryink">{evidenceId.replace(/^e/, "")}</sup></button>
+}
+
+// A Forecast text's numbers as links (analyst view): `cites` place each claim in `text`; `from`/`to` render one
+// slice of it (a line or a list item). A span that does not match its claim's value stays plain text.
+type ForecastCiting = {cites?: Cite[], claims?: Claim[], onOpen: (evidenceId: string) => void}
+function citedSlice(text: string, citing: ForecastCiting | undefined, from = 0, to = text.length): ReactNode[] {
+  const plain = text.slice(from, to)
+  if (!citing?.cites?.length || !citing.claims?.length) return [plain]
+  const parts: ReactNode[] = []
+  let pos = from
+  ;[...citing.cites].sort((a,b)=>a.start-b.start).forEach((sp, i) => {
+    const claim = citing.claims![sp.claim]
+    if (!claim || sp.start < pos || sp.end > to || text.slice(sp.start, sp.end) !== claim.value) return
+    parts.push(text.slice(pos, sp.start), <ClaimLink key={`${sp.start}-${i}`} value={claim.value} evidenceId={claim.evidence_id} onOpen={citing.onOpen}/>)
+    pos = sp.end
+  })
+  parts.push(text.slice(pos, to))
+  return parts
+}
+
 // Inline citations: every number in the brief is a claim; the server says where each one sits.
 function CitedText({result, onOpen}: {result: BriefingResult, onOpen: (evidenceId: string) => void}) {
   const spans = [...(result.citations ?? [])].sort((a,b)=>a.start-b.start)
@@ -1434,8 +1474,7 @@ function CitedText({result, onOpen}: {result: BriefingResult, onOpen: (evidenceI
     const claim: Claim | undefined = result.claims[sp.claim]
     if (!claim || sp.start < pos || result.answer.slice(sp.start, sp.end) !== claim.value) return
     parts.push(longDates(result.answer.slice(pos, sp.start)))
-    parts.push(<button key={i} type="button" onClick={()=>onOpen(claim.evidence_id)} title={`Source ${claim.evidence_id}: open the query behind ${claim.value}`} aria-label={`${claim.value}, evidence ${claim.evidence_id.replace(/^e/, "")}`}
-      className="rounded-sm font-medium underline decoration-primaryink/40 decoration-dotted underline-offset-4 hover:bg-primarybg focus:bg-primarybg">{claim.value}<span className="sr-only"> </span><sup aria-hidden="true" className="pa-fn ml-px select-none font-mono text-[9px] font-normal text-primaryink">{claim.evidence_id.replace(/^e/, "")}</sup></button>)
+    parts.push(<ClaimLink key={i} value={claim.value} evidenceId={claim.evidence_id} onOpen={onOpen}/>)
     pos = sp.end
   })
   parts.push(longDates(result.answer.slice(pos)))

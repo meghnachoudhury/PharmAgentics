@@ -6,7 +6,7 @@ import re
 from datetime import date, timedelta
 
 from pharmagentics.tools.queries import name, shift
-from pharmagentics.tools.registry import FORMATS, digits_outside_tokens
+from pharmagentics.tools.registry import FORMATS, cite, digits_outside_tokens
 
 from . import sql as S
 from .engine import OWNER, Case, Comparison, Episode
@@ -514,9 +514,11 @@ def compose(case: Case, mode: str, trajectory: dict | None = None, writer_model:
         raise AssertionError(f"digit outside a claim token: {bad[:3]}")
     verification = _verify(case, w, parts, template)
     reg = w.reg
+    # Each number's place in its section (inline citations, analyst view only): the UI links it to its evidence item.
     for s in sections:
-        s["text"] = reg.render(s["text"])
-    summary = reg.render(made["summary"]) if "summary" in made else reg.render(w.summary(parts)) if intent != "screen" else None
+        s["text"], s["cites"] = cite(s["text"], reg.claims)
+    summary_template = made.get("summary") or (w.summary(parts) if intent != "screen" else None)
+    summary, summary_cites = cite(summary_template, reg.claims) if summary_template else (None, [])
     code_summary, summary_by, writer_status = summary, "code", "skipped"
     if writer_model and summary and parts and not case.abstained:
         from .prose import write_summary
@@ -526,9 +528,11 @@ def compose(case: Case, mode: str, trajectory: dict | None = None, writer_model:
         text, writer_status = write_summary(w, parts, writer_model)
         if text:
             summary, summary_by = re.sub(r"%\s*%|%\s+percent\b", "%", reg.render(text)), "model"
+            filled, spans = cite(text, reg.claims)
+            summary_cites = spans if filled == summary else []  # the "% percent" tidy moved the text: no spans
             for s in sections:
                 if s["id"] == "summary":
-                    s["text"] = summary
+                    s["text"], s["cites"] = summary, summary_cites
     if trajectory is not None:
         trajectory["writer_status"] = writer_status
     from .charts import catalog, choose
@@ -548,6 +552,11 @@ def compose(case: Case, mode: str, trajectory: dict | None = None, writer_model:
                         "impact_trx": _whole(p["value"]), "confidence": level, "confidence_reasons": reasons,
                         "method": comp.method, "controls": comp.controls, "weeks": [comp.weeks[0], comp.weeks[-1]],
                         "evidence_ids": [e["id"] for e in reg.evidence if e["query"] == comp.effect_sql.strip()]})
+    # The three headline figures: the evidence items whose query is the one the figure was read with.
+    kpi_weeks = case.usable or case.weeks
+    kpi_evidence = {key: [e["id"] for e in reg.evidence if e["query"] == S.fva(col, kpi_weeks, case.cut).strip()]
+                    for key, col in (("forecast", "forecast_trx"), ("actual", "actual_trx"), ("variance", "variance_trx"))
+                    } if case.weeks else {}
     residual = None if case.abstained or not case.usable else _whole(w.V - sum(p["value"] for p in parts))
     bias = next((_whole(p["value"]) for p in parts if p["driver"] == "bias"), None)
     if intent == "screen":
@@ -569,7 +578,7 @@ def compose(case: Case, mode: str, trajectory: dict | None = None, writer_model:
             "Local estimates compare a territory with control territories over the same weeks: an association, not proof of cause.",
             "Weeks with a provisional actual are set aside." if case.provisional else None] if s],
         "abstained": bool(case.abstained), "verification": verification, "investigator_mode": mode,
-        "summary": summary, "summary_by": summary_by, "writer_status": writer_status, "sections": sections, "decisions": case.decisions,
+        "summary": summary, "summary_cites": summary_cites, "kpi_evidence": kpi_evidence, "summary_by": summary_by, "writer_status": writer_status, "sections": sections, "decisions": case.decisions,
         "candidates": [{**e.brief(case.weeks), "reason": e.reason, "comparison": e.comparison} for e in case.episodes.values()],
         "comparisons": [{"id": k.id, "episode": k.episode, "method": k.method, "controls": k.controls, "stats": k.stats,
                          "flags": k.flags} for k in case.comparisons.values()],

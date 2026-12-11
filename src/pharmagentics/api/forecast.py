@@ -359,6 +359,11 @@ _FOLLOWUP_LOCK = forecast_store.LOCK  # follow-ups and pins change the run's doc
 TERRITORY_IDS = {"NEW_ENGLAND", "MID_ATLANTIC", "GREAT_LAKES", "SOUTHEAST", "SOUTH_CENTRAL", "MOUNTAIN", "PACIFIC", "NORTHWEST"}
 
 
+def _trace(out: dict) -> dict:
+    """A follow-up's numbers and where each came from (analyst view only; follow-ups never reach a leader)."""
+    return {"cites": out.get("cites", []), "claims": out.get("claims", []), "evidence": out.get("evidence", [])}
+
+
 def _set_followup(rid: str, fid: str, **fields) -> None:
     def change(record: dict) -> None:
         for f in record.get("followups", []):
@@ -460,7 +465,7 @@ def _follow_up_in_brand(rid: str, fid: str, question: str, model: str | None, by
             out = followup.drill(report, terr if terr in TERRITORY_IDS else None,
                                  model if drill_mode(model) == "model" else None, db=service.DB)
             _set_followup(rid, fid, status="done", op="drill", answer=out["answer"], chart=out.get("chart"),
-                          splits=out.get("splits"), territory=out.get("territory"))
+                          splits=out.get("splits"), territory=out.get("territory"), **_trace(out))
         elif op == "chart":
             kind = plan.get("kind")
             spec = (report.get("charts") or {}).get(kind) if kind else None
@@ -474,8 +479,7 @@ def _follow_up_in_brand(rid: str, fid: str, question: str, model: str | None, by
             _set_followup(rid, fid, status="done", op="explain", answer=followup.explain(plan.get("topic") or question, report))
         elif op == "weekly":
             out = followup.weekly(report, db=service.DB)
-            _set_followup(rid, fid, status="done", op="weekly", answer=out["answer"], evidence=len(out["evidence"]),
-                          table=out["table"])
+            _set_followup(rid, fid, status="done", op="weekly", answer=out["answer"], table=out["table"], **_trace(out))
         else:
             _set_followup(rid, fid, status="done", op="help", answer=followup.HELP)
     except Exception as exc:  # noqa: BLE001 - recorded on the follow-up; the request has already returned

@@ -14,7 +14,7 @@ from typing import Annotated
 
 from pharmagentics.tools import DEFAULT_DB, Registry
 from pharmagentics.tools.queries import TERRITORY_NAMES, name
-from pharmagentics.tools.registry import digits_outside_tokens
+from pharmagentics.tools.registry import cite, digits_outside_tokens
 from pharmagentics.tools.window import parse, written_dates_to_iso
 
 from . import sql as S
@@ -162,7 +162,8 @@ def drill(parent: dict, territory: str | None, spec: str | None, db=DEFAULT_DB) 
                  "title": f"{name(target)} by {sp['dimension']}: change against the same segment elsewhere",
                  "rows": [{"label": r["segment"] if r["segment"].startswith("SYN_") else r["segment"].replace("_", " ").title(),
                            "a": r["change_pct"] or 0, "b": r["peer_change_pct"] or 0} for r in sp["rows"]]}
-        return {"answer": reg.render(template), "claims": reg.claims, "evidence": reg.evidence, "chart": chart,
+        answer, cites = cite(template, reg.claims)
+        return {"answer": answer, "cites": cites, "claims": reg.claims, "evidence": reg.evidence, "chart": chart,
                 "splits": [{k: v for k, v in x.items() if k != "base_weeks"} for x in case.splits], "territory": target}
     finally:
         reg.close()
@@ -212,7 +213,8 @@ def weekly(parent: dict, db=DEFAULT_DB) -> dict:
                          "pct": reg.scalar(S.pct_of_forecast([w], cut)), "provisional": bool(prov)})
         template = "\n".join(lines)
         assert not digits_outside_tokens(template)
-        return {"answer": reg.render(template), "claims": reg.claims, "evidence": reg.evidence,
+        answer, cites = cite(template, reg.claims)
+        return {"answer": answer, "cites": cites, "claims": reg.claims, "evidence": reg.evidence,
                 "table": {"territory": cut, "rows": rows}}
     finally:
         reg.close()

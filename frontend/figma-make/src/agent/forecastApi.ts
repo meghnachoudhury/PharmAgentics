@@ -1,6 +1,7 @@
 // Forecast API contract. The server—not the browser—chooses the permitted view and engine.
 import { NotSignedIn } from "./briefingApi"
 import type { ChartSpec } from "../ForecastCharts"
+import type { Claim, Evidence } from "./briefingApi"
 
 const BASE = (import.meta.env.VITE_PHARMAGENTICS_API_BASE_URL || "").trim().replace(/\/+$/, "")
 
@@ -10,17 +11,21 @@ export type ForecastEngine = "scripted" | "agent"
 export type ForecastContext = { territory_ids: string[]; available_weeks: string[]; latest_week: string; metric: "TRx"; brand: string; brands?: { id: string; name: string }[]; engines?: ForecastEngine[] }
 export type ForecastSummary = { brand_id?: string; brand_name?: string; question?: string | null; job_status?: string; forecast_run_id: string; territory_id: string; week_start: string; window_weeks: number; variance_trx: number; abstained: boolean; headline: string; review_status: string; created_at: string; reviewed_at: string | null }
 export type ForecastDriver = { driver: string; label?: string; territory?: string; impact_trx: number; confidence: string; confidence_reasons?: string[]; method?: string; controls?: string[]; weeks?: string[]; evidence_ids?: string[] }
-export type ForecastSectionText = { id: string; title: string; text: string }
+// Where a number sits in a text (`claim` indexes the run's claims): the analyst opens the query behind it.
+export type Cite = { start: number; end: number; claim: number }
+// The numbers of one answer and their sources (analyst view only; the server never sends them to a leader).
+export type ForecastTrace = { claims?: Claim[]; evidence?: Evidence[]; cites?: Cite[] }
+export type ForecastSectionText = { id: string; title: string; text: string; cites?: Cite[] }
 export type ForecastDecision = { by: string; action: string; target: string; reason: string }
 export type ForecastCandidate = { id: string; driver: string; territory: string; label: string; first_active: string | null; last_active: string | null; status: string; reason: string | null; comparison: string | null }
 export type ForecastComparison = { id: string; episode: string; method: string; controls: string[]; stats: Record<string, unknown>; flags: string[] }
 export type ForecastScope = { brand_id?: string; brand_name?: string; question: string; weeks: string[]; territory: string; territory_name: string; intent: string; intent_label: string; period: string; n_weeks: number; notes: string[]; out_of_scope: string | null; engine: string; investigator?: string; read_by?: "model" | "rules" }
-export type ForecastFollowupItem = { id: string; question: string; status: "running" | "done" | "failed"; op: string | null; answer: string | null; child_run_id: string | null; chart?: ChartSpec & { id: string } }
+export type ForecastFollowupItem = { id: string; question: string; status: "running" | "done" | "failed"; op: string | null; answer: string | null; child_run_id: string | null; chart?: ChartSpec & { id: string } } & ForecastTrace
 export type ForecastStep = { tool: string; args: Record<string, unknown>; result: string }
 export type ForecastReport = { headline: string; territory_id: string; week: number; week_ending: string; window_weeks: number; forecast_trx: number | null; actual_trx: number | null; variance_trx: number | null; variance_pct: number | null; residual_trx: number | null; drivers: ForecastDriver[]; caveats: string[]; what_to_check: { question: string; why: string; owner: string }[]; abstained: boolean; verification?: { verdict?: string; checks?: { id: string; status: string; detail: string }[] }; investigator_mode?: string
   question?: string; intent?: string; summary?: string | null; sections?: ForecastSectionText[]; decisions?: ForecastDecision[]; candidates?: ForecastCandidate[]
-  comparisons?: ForecastComparison[]; charts?: Record<string, ChartSpec>; charts_shown?: string[]; charts_by?: "model" | "code"; summary_by?: "model" | "code"; scope_read_by?: string; set_aside_weeks?: string[]; week_start?: string | null; out_of_scope?: string; bias_trx?: number | null }
-export type ForecastRun = { brand_id?: string; brand_name?: string; engine_choice?: ForecastEngine | null; followups?: ForecastFollowupItem[]; parent_run_id?: string | null; pins?: string[]; report_id?: string | null; kind?: "question" | "form"; job_status?: "running" | "done" | "failed"; job_error?: string | null; progress?: ForecastStep[]; view: "analyst" | "leadership"; forecast_run_id: string; review_status: string; reviewed_at: string | null; review_note: string | null; report: ForecastReport; stages?: { stage: number; name: string; status: string }[]; history?: { at: string; role: string; action: string; note: string | null }[] }
+  comparisons?: ForecastComparison[]; charts?: Record<string, ChartSpec>; charts_shown?: string[]; charts_by?: "model" | "code"; summary_cites?: Cite[]; kpi_evidence?: Partial<Record<"forecast" | "actual" | "variance", string[]>>; data_version?: string; summary_by?: "model" | "code"; scope_read_by?: string; set_aside_weeks?: string[]; week_start?: string | null; out_of_scope?: string; bias_trx?: number | null }
+export type ForecastRun = { brand_id?: string; brand_name?: string; engine_choice?: ForecastEngine | null; followups?: ForecastFollowupItem[]; parent_run_id?: string | null; pins?: string[]; report_id?: string | null; kind?: "question" | "form"; job_status?: "running" | "done" | "failed"; job_error?: string | null; progress?: ForecastStep[]; view: "analyst" | "leadership"; forecast_run_id: string; review_status: string; reviewed_at: string | null; review_note: string | null; report: ForecastReport; stages?: { stage: number; name: string; status: string }[]; history?: { at: string; role: string; action: string; note: string | null }[]; claims?: Claim[]; evidence?: Evidence[] }
 
 function object(value: unknown): asserts value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid Forecast API response")
