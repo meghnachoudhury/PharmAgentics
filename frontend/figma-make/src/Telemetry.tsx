@@ -262,7 +262,7 @@ function RunsDetails({ title, runs }: { title: string, runs: TelemetryRun[] }) {
 const DEFINITIONS: [string, string][] = [
   ["Key fact", "A number the brief has to show to answer the question: for the scope asked, the level in the period, the change against the stated comparison, and, for each story, the number its named driver rests on. It counts as found only when the reader sees it without unfolding anything, with the right direction, next to the right territory."],
   ["Finding", "A conclusion on a story card: which territory, plan or channel moved, in which direction, and the verdict on each driver (supported or ruled out). One point for the right place and direction, one more for each expected driver verdict. Inside the normal range, no driver is credited."],
-  ["Planted event", "A copy of the data with one known cause planted in it (a promotion cut, a supply gap, an access change, a competitor gain, a feed fault), or nothing at all. The brief is asked what changed and compared with what was planted. This is the independent test of the driver verdicts: the answer is known before the engine runs."],
+  ["Planted event", "A copy of the data with one known cause planted in it (a promotion cut, a supply gap, an access change, a competitor gain, a feed fault), two of them at once, or nothing at all. The brief is asked what changed and compared with what was planted. This is the independent test of the driver verdicts: the answer is known before the engine runs."],
   ["Development and holdout", "Development questions are the ones the system was built against. Holdout questions were written by an independent author who never saw the system, and are run once."],
 ]
 
@@ -362,22 +362,34 @@ function Summary({ t }: { t: T }) {
   </>
 }
 
-// Planted events (core-012): what each engine named, by what was planted. Counts, never rates alone: 60 events is small.
-const PLANTED_KINDS: Record<string, string> = { promotion: "Promotion cut", supply: "Supply gap", access: "Access change", competitor: "Competitor gain", data: "Feed fault", null: "Nothing planted", trap: "Trap (a change with no effect)" }
+// Planted events (core-012): what each engine named, by what was planted. Counts, never rates alone: the sets are small.
+// The newest set is the one reported: an older set that a check was changed against is no longer an independent test.
+const PLANTED_KINDS: Record<string, string> = { promotion: "Promotion cut", supply: "Supply gap", access: "Access change", competitor: "Competitor gain", data: "Feed fault", null: "Nothing planted", trap: "Trap (a change with no effect)", overlap: "Two causes at once" }
+const CAUSES: Record<string, string> = { promotion: "promotion", supply: "supply", access: "access", competitor: "competitor" }
 const plantedEngine = (r: PlantedRun) => r.system.startsWith("briefing_scripted") ? "Scripted" : `Agent on ${modelName(r.model ?? undefined) || "a model"}`
+const setOf = (r: PlantedRun) => r.set ?? "set1"
 function plantedCell(k: PlantedKind | undefined) {
   if (!k) return "–"
+  if (k.kind === "overlap") return <>{k.both ?? 0} of {k.events} <span className="block text-xs text-muted">{[`both named`, `one of the two on ${k.one ?? 0}`, (k.none ?? 0) > 0 && `neither on ${k.none}`, k.wrong > 0 && `${k.wrong} credited a wrong cause`].filter(Boolean).join(" · ")}</span></>
   if (!k.expected) return <>{k.wrong} of {k.events} <span className="block text-xs text-muted">credited a cause</span></>
   return <>{k.right} of {k.expected} <span className="block text-xs text-muted">{[k.kind === "data" ? "flagged as a feed problem" : "named", k.wrong > 0 && `${k.wrong} credited a wrong cause`].filter(Boolean).join(" · ")}</span></>
 }
+const pairName = (pair: string) => pair.split("+").map(c => CAUSES[c] ?? c).join(" and ")
+function pairLine(p: NonNullable<PlantedKind["pairs"]>[number]) {
+  const only = Object.entries(p.named).filter(([, n]) => n > 0).map(([c]) => CAUSES[c] ?? c)
+  return p.both === p.events ? "both named" : p.both === 0 && only.length === 1 ? `only ${only[0]} named` : `both named on ${p.both} of ${p.events}`
+}
 function Planted({ runs }: { runs: PlantedRun[] }) {
-  const real = runs.filter(r => !r.control), control = runs.find(r => r.control)
+  const sets = [...new Set(runs.map(setOf))].sort()
+  const current = sets[sets.length - 1]
+  const real = runs.filter(r => !r.control && setOf(r) === current), control = runs.find(r => r.control && setOf(r) === current)
   if (!real.length) return null
   const kinds = real[0].kinds
   const small = real.map(r => ({ r, n: r.kinds.reduce((a, k) => a + k.small, 0), credited: r.kinds.reduce((a, k) => a + k.small_credited, 0) }))
   const wrong = real.map(r => r.kinds.reduce((a, k) => a + k.wrong, 0))
+  const overlaps = real.map(r => ({ r, k: r.kinds.find(k => k.kind === "overlap") })).filter(o => o.k?.pairs?.length)
   return <>
-    <Heading title="Planted events" note="One known cause planted per copy of the data. Unlike the golden findings, the answer here does not follow the engine's own rules, so this is the figure to read for whether the named cause is the real one."/>
+    <Heading title="Planted events" note="One or two known causes planted per copy of the data. Unlike the golden findings, the answer here does not follow the engine's own rules, so this is the figure to read for whether the named cause is the real one."/>
     <section className={PANEL}>
       <div role="region" tabIndex={0} aria-label="Planted events" className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
@@ -386,30 +398,37 @@ function Planted({ runs }: { runs: PlantedRun[] }) {
               {real.map(r => <th key={r.run_id} scope="col" className="border-l border-rule px-3 py-2 font-medium">{plantedEngine(r)}</th>)}</tr>
           </thead>
           <tbody>
-            {kinds.map(k => <tr key={k.kind} className="border-t border-rule">
+            {kinds.filter(k => k.kind !== "overlap").map(k => <tr key={k.kind} className="border-t border-rule">
               <th scope="row" className="px-5 py-3 text-left align-top font-normal">{PLANTED_KINDS[k.kind] ?? label(k.kind)}</th>
               <td className="px-3 py-3 text-right align-top tabular-nums">{k.expected || k.events}</td>
               {real.map(r => <td key={r.run_id} className="border-l border-rule px-3 py-3 align-top tabular-nums">{plantedCell(r.kinds.find(x => x.kind === k.kind))}</td>)}
             </tr>)}
             <tr className="border-t border-rule font-semibold">
-              <th scope="row" className="px-5 py-3 text-left align-top">Planted cause named, all four kinds</th>
+              <th scope="row" className="px-5 py-3 text-left align-top">One cause planted, named</th>
               <td className="px-3 py-3 text-right align-top tabular-nums">{real[0].expected}</td>
-              {real.map(r => <td key={r.run_id} className="border-l border-rule px-3 py-3 align-top tabular-nums">{r.right} of {r.expected} <span className="font-normal text-muted">({pct(r.right / r.expected)})</span></td>)}
+              {real.map(r => <td key={r.run_id} className="border-l border-rule px-3 py-3 align-top tabular-nums">{r.right} of {r.expected}</td>)}
             </tr>
+            {kinds.filter(k => k.kind === "overlap").map(k => <tr key={k.kind} className="border-t border-rule font-semibold">
+              <th scope="row" className="px-5 py-3 text-left align-top">Two causes planted, both named</th>
+              <td className="px-3 py-3 text-right align-top tabular-nums">{k.events}</td>
+              {real.map(r => <td key={r.run_id} className="border-l border-rule px-3 py-3 align-top font-normal tabular-nums">{plantedCell(r.kinds.find(x => x.kind === "overlap"))}</td>)}
+            </tr>)}
           </tbody>
         </table>
       </div>
-      <p className="border-t border-rule px-5 py-3 text-xs text-muted">Runs {real.map(r => `${plantedEngine(r)} ${r.run_id}`).join(", ")}{control ? `, control ${control.run_id}` : ""}. {real[0].events} events, half on each brand.</p>
+      <p className="border-t border-rule px-5 py-3 text-xs text-muted">Runs {real.map(r => `${plantedEngine(r)} ${r.run_id}`).join(", ")}{control ? `, control ${control.run_id}` : ""}. {real[0].events} events, half on each brand{sets.length > 1 ? `; the ${sets.length === 2 ? "second" : "newest"} set of ${sets.length}` : ""}.</p>
     </section>
     <section aria-label="How to read the planted events" className={`${PANEL} p-5`}>
       <h4 className="text-sm font-semibold">How to read it</h4>
       <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-muted">
-        <li>The rows for a planted cause count the medium and large events. {small[0].n} more events were small, inside the territory's normal range, where the stated assumption is to credit no cause: {small.map(s => `${plantedEngine(s.r)} credited ${s.credited} of ${s.n}`).join(", ")}.</li>
-        <li>No competitor gain was named. The competitor check reads the rival's share in the 13 weeks before the period, so a gain that starts with the change is not seen.</li>
+        {overlaps.map(o => <li key={o.r.run_id}>Two causes at once, {plantedEngine(o.r)}: {o.k!.pairs!.map(p => `${pairName(p.pair)}, ${pairLine(p)}`).join("; ")}. Two events per pair.</li>)}
+        {!!overlaps.length && <li>A rival's gain beside the brand's own supply gap or access change is read as its effect, by the stated assumption, so only the supply or access cause is named there. Promotion going unnamed beside another cause is a gap no assumption covers.</li>}
+        <li>The rows for one planted cause count the medium and large events. {small[0].n} more events were small, inside the territory's normal range, where the stated assumption is to credit no cause: {small.map(s => `${plantedEngine(s.r)} credited ${s.credited} of ${s.n}`).join(", ")}.</li>
+        {sets.length > 1 && <li>This is a second set, generated with a new seed after the competitor check was changed. The first set named no competitor gain that started with the change; the check now also reads the rival's own volume inside the period. Because that change was built on the first set, the first set is no longer reported.</li>}
         <li>Wrong causes credited: {real.map((r, i) => `${plantedEngine(r)} ${wrong[i]}`).join(", ")}, out of {real[0].events} events each.</li>
         {control && <li>Control: the same questions on the untouched data credited a cause on {control.credited} of {control.events} events.</li>}
-        <li>Each planted effect follows a simple delayed response, the pattern the checks look for. The result shows the checks work on a single clean cause; it does not show they work when causes overlap.</li>
-        {real.length > 1 && real.every(r => r.right === real[0].right) && <li>Both engines give the same counts: the driver verdicts come from the shared checks, and the model did not add or lose one.</li>}
+        <li>Each planted effect follows a simple delayed response, the pattern the checks look for, and the competitor events of both sets are made the same way. The single-cause rows show the checks work on a clean cause; the two-cause row is the harder test.</li>
+        {real.length > 1 && real.every(r => r.right === real[0].right) && <li>Both engines name the same number of single causes: the driver verdicts come from the shared checks.</li>}
       </ul>
     </section>
   </>

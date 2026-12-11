@@ -461,6 +461,20 @@ def test_the_planted_block_holds_counts_by_kind_and_no_event(world, mlf, tmp_pat
     assert again["planted"] == block
 
 
+def test_overlap_pairs_say_which_of_the_two_causes_was_named():
+    from eval.harness.telemetry_export import _planted_kinds
+
+    text = ("id,brand,kind,level,outcome,located,right,credited,wrong,data_flag,effect_stated,error,planted,named\n"
+            "a,BXA,overlap,medium,one,True,None,supply,,None,True,,competitor+supply,supply\n"
+            "b,BXA,overlap,large,one,True,None,supply,,None,True,,supply+competitor,supply\n"
+            "c,BXA,overlap,large,both,True,None,promotion+supply,,None,True,,promotion+supply,promotion+supply\n")
+    row = _planted_kinds(text)[0]
+    assert (row["both"], row["one"], row["none"]) == (1, 2, 0)
+    pairs = {p["pair"]: p for p in row["pairs"]}
+    assert pairs["supply+competitor"] == {"pair": "supply+competitor", "events": 2, "both": 0, "one": 2, "none": 0, "named": {"supply": 2, "competitor": 0}}
+    assert pairs["promotion+supply"]["both"] == 1 and "a," not in str(row)  # kinds and counts only
+
+
 def test_planted_kinds_count_expected_small_and_wrong():
     from eval.harness.telemetry_export import _planted_kinds
 

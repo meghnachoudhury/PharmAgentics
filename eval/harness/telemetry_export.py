@@ -236,7 +236,8 @@ def _planted_kinds(text: str) -> list[dict]:
             n = lambda outcome: sum(r[col["outcome"]] == outcome for r in mine)  # noqa: E731
             out.append({"kind": kind, "events": len(mine), "expected": len(mine), "right": n("both"),
                         "wrong": sum(bool(r[col["wrong"]]) for r in mine), "small": 0, "small_credited": 0,
-                        "credited": sum(bool(r[col["credited"]]) for r in mine), "both": n("both"), "one": n("one"), "none": n("none")})
+                        "credited": sum(bool(r[col["credited"]]) for r in mine), "both": n("both"), "one": n("one"), "none": n("none"),
+                        "pairs": _planted_pairs(mine, col)})
             continue
         good = "flagged" if kind == "data" else "right"
         out.append({"kind": kind, "events": len(mine), "expected": len(expected),
@@ -245,6 +246,23 @@ def _planted_kinds(text: str) -> list[dict]:
                     "small": len(small), "small_credited": sum(bool(r[col["credited"]]) for r in small),
                     "credited": sum(bool(r[col["credited"]]) for r in mine)})
     return out
+
+
+def _planted_pairs(rows: list[list[str]], col: dict[str, int]) -> list[dict]:
+    """Overlap events by the pair of causes planted: how many named both, one or neither, and how often each of the two
+    causes was the one named. Kinds and counts only."""
+    if "planted" not in col or "named" not in col:
+        return []
+    pairs: dict[str, dict] = {}
+    for r in rows:
+        causes = sorted(r[col["planted"]].split("+"), key=lambda d: DRIVER_KINDS.index(d) if d in DRIVER_KINDS else 9)
+        p = pairs.setdefault("+".join(causes), {"pair": "+".join(causes), "events": 0, "both": 0, "one": 0, "none": 0, "named": {c: 0 for c in causes}})
+        p["events"] += 1
+        p[r[col["outcome"]]] = p.get(r[col["outcome"]], 0) + 1
+        for cause in filter(None, r[col["named"]].split("+")):
+            if cause in p["named"]:
+                p["named"][cause] += 1
+    return list(pairs.values())
 
 
 def planted_block(stores: list[Path], experiment: str = PLANTED_EXPERIMENT) -> list[dict]:
