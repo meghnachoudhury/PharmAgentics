@@ -29,15 +29,27 @@ facts:
   value: '2026-07-27'
   sql: select forecast_issue_week from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
 - id: national_forecast_trx
+  role: must
+  territory: NATIONAL
+  reviewed: true
   value: 5141
   sql: select forecast_trx from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
 - id: national_actual_trx
+  role: must
+  territory: NATIONAL
+  reviewed: true
   value: 4105
   sql: select actual_trx from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
 - id: national_variance_trx
+  role: must
+  territory: NATIONAL
+  reviewed: true
   value: -1036
   sql: select variance_trx from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
 - id: national_variance_pct
+  role: must
+  territory: NATIONAL
+  reviewed: true
   value: -20.2
   sql: select 100 * variance_trx / forecast_trx from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
 source: docs/planning/user-stories.md#FM-Q1

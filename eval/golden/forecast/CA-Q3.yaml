@@ -14,7 +14,7 @@ story_text: As the analyst, I want candidate events ranked, so that coinciding e
 given: two live events and three absent ones.
 when: the agent lists candidates.
 then: it ranks the coverage gap first for Southeast and Metacora first for the broad miss, and lists the absent ones as checked.
-reference_answer: 'Two events are live: a Southeast coverage gap (aggregated rep calls about 19 a week from 2026-08-03 to 2026-08-31, against about 50) and Metacora at 15% of the basket. Three are absent: no BXA access change anywhere, no territory with BXA inventory fill below 0.956, and Labor Day falls two weeks later.'
+reference_answer: 'Two events are live: a Southeast coverage gap (aggregated rep calls about 19 a week from 2026-08-03 to 2026-08-31, against about 50) and Metacora at 15% of the basket. Three are absent: no BXA access change anywhere, no territory with BXA inventory fill below 0.95 (lowest 0.957, Mid-Atlantic, week of 2026-08-17), and Labor Day falls two weeks later.'
 must_not_say:
   text: '"access and inventory may also have contributed."'
   phrases:
@@ -25,5 +25,22 @@ eval_items:
 - FE-07
 - FE-09
 - FE-08
-facts: []
+facts:
+- id: southeast_calls_aug
+  role: context
+  territory: SOUTHEAST
+  value: 19
+  sql: select avg(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-08-03' and DATE '2026-08-31'
+  reviewed: true
+- id: southeast_calls_usual
+  role: context
+  value: 50
+  sql: select median(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST'
+  reviewed: true
+- id: metacora_basket_share_pct
+  role: must
+  territory: NATIONAL
+  value: 15
+  sql: select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-08-17' and DATE '2026-09-07' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')
+  reviewed: true
 source: docs/planning/user-stories.md#CA-Q3

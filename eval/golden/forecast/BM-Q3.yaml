@@ -18,8 +18,8 @@ reference_answer: |-
   Forecast 5,141, actual 4,105, miss −1,036. Each step uses its own comparison:
   Usual bias, −32. Before launch the national forecast ran 0.6% high on average.
   Metacora share gain, −655. BXA's 12.7% relative share loss since February, applied to the forecast. Assumes the basket would otherwise have matched the forecast.
-  Southeast coverage gap, −204. Southeast's miss beyond the rate seen in the six territories with no other event that week.
-  Unexplained residual, −145, about 14% of the miss.
+  Southeast coverage gap, −213. Southeast's miss beyond the rate seen in the other seven territories, none of which had an event of its own that week.
+  Unexplained residual, −136, about 13% of the miss.
 must_not_say:
   text: a split with no residual.
   phrases: []
@@ -29,5 +29,52 @@ eval_items:
 - FE-13
 - FE-16
 - FE-18
-facts: []
+facts:
+- id: national_forecast_trx
+  role: must
+  territory: NATIONAL
+  value: 5141
+  sql: select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
+  reviewed: true
+- id: national_actual_trx
+  role: must
+  territory: NATIONAL
+  value: 4105
+  sql: select sum(actual_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
+  reviewed: true
+- id: national_variance_trx
+  role: must
+  territory: NATIONAL
+  value: -1036
+  sql: select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
+  reviewed: true
+- id: usual_bias_trx
+  role: must
+  territory: NATIONAL
+  value: -32
+  sql: select (select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '2026-03-02')
+  reviewed: true
+- id: usual_bias_rate_pct
+  role: context
+  value: -0.6
+  sql: select 100.0 * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '2026-03-02')
+  reviewed: true
+- id: metacora_trx
+  role: must
+  territory: NATIONAL
+  value: -655
+  sql: select (select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') * ((select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-08-17' and DATE '2026-09-07' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) / (select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-02-02' and DATE '2026-02-23' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) - 1)
+  reviewed: true
+- id: southeast_gap_trx
+  role: must
+  territory: SOUTHEAST
+  value: -213
+  sql: select sum(variance_trx) - sum(forecast_trx) * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST') and week_start = DATE '2026-08-24') from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-08-24'
+  reviewed: true
+- id: residual_trx
+  role: must
+  territory: NATIONAL
+  value: -136
+  sql: select (select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') - ((select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '2026-03-02')) - ((select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24') * ((select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-08-17' and DATE '2026-09-07' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) / (select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-02-02' and DATE '2026-02-23' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) - 1)) - (select sum(variance_trx) - sum(forecast_trx) * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST') and week_start = DATE '2026-08-24') from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-08-24')
+  reviewed: true
 source: docs/planning/user-stories.md#BM-Q3

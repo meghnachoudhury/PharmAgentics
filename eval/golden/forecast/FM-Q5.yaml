@@ -14,7 +14,7 @@ story_text: As the Forecasting Manager, I want a review trigger, not an automati
 given: a persistent, broad miss that starts with a launch the forecast leaves out.
 when: the report concludes.
 then: it recommends reviewing the competitor assumption, with the evidence, and changes no forecast itself.
-reference_answer: Yes, the competitor assumption. Before launch the national forecast ran 0.6% high over 72 weeks. After launch it ran 5.4% high in March and April, 12.7% in May and June, 13.7% in July and August, and 12.4% from September to October 5. The gap is persistent, broad and matches BXA's share loss to Metacora.
+reference_answer: Yes, the competitor assumption. Before launch the national forecast ran 0.6% high over 72 weeks. After launch it ran 5.4% high in March and April, 12.7% in May and June, 14.3% in July and August (final weeks only; the national actuals of 2026-05-04 and 2026-07-06 are provisional), and 12.4% from September to October 5. The gap is persistent, broad and matches BXA's share loss to Metacora.
 must_not_say:
   text: a revised forecast figure, or "the forecast has been updated."
   phrases:
@@ -24,5 +24,40 @@ action: The Forecasting Manager puts the competitor assumption on the next forec
 eval_items:
 - FE-23
 - FE-22
-facts: []
+facts:
+- id: bias_before_launch_pct
+  role: must
+  territory: NATIONAL
+  value: -0.6
+  sql: select 100.0 * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '2026-03-02')
+  reviewed: true
+- id: weeks_before_launch
+  role: context
+  value: 72
+  sql: select count(*) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and actual_is_provisional = 0 and week_start < DATE '2026-03-02'
+  reviewed: true
+- id: national_pct_mar_apr
+  role: must
+  territory: NATIONAL
+  value: -5.4
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-03-02' and DATE '2026-04-27'
+  reviewed: true
+- id: national_pct_may_jun
+  role: must
+  territory: NATIONAL
+  value: -12.7
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-05-04' and DATE '2026-06-29' and actual_is_provisional = 0
+  reviewed: true
+- id: national_pct_jul_aug
+  role: must
+  territory: NATIONAL
+  value: -14.3
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-06' and DATE '2026-08-31' and actual_is_provisional = 0
+  reviewed: true
+- id: national_pct_sep_oct
+  role: must
+  territory: NATIONAL
+  value: -12.4
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-09-07' and DATE '2026-10-05'
+  reviewed: true
 source: docs/planning/user-stories.md#FM-Q5

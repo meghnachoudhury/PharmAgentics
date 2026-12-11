@@ -33,6 +33,8 @@ facts:
   value: 267
   sql: select actual_trx from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NEW_ENGLAND' and week_start = DATE '2026-05-04'
 - id: ne_variance_trx
+  role: must
+  territory: NEW_ENGLAND
   value: -173
   sql: select variance_trx from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NEW_ENGLAND' and week_start = DATE '2026-05-04'
 - id: ne_variance_pct
@@ -41,4 +43,36 @@ facts:
 - id: ne_actual_is_provisional
   value: 1
   sql: select actual_is_provisional from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NEW_ENGLAND' and week_start = DATE '2026-05-04'
+- id: ne_missing_keys
+  role: must
+  territory: NEW_ENGLAND
+  value: 44
+  sql: select missing_key_count from reporting.v_feed_health where week_start = DATE '2026-05-04' and territory_id = 'NEW_ENGLAND'
+  reviewed: true
+- id: ne_panel_coverage
+  role: must
+  territory: NEW_ENGLAND
+  value: 0.656
+  sql: select panel_coverage_ratio from reporting.v_feed_health where week_start = DATE '2026-05-04' and territory_id = 'NEW_ENGLAND'
+  reviewed: true
+- id: national_variance_trx
+  role: context
+  value: -608
+  sql: select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-05-04'
+  reviewed: true
+- id: national_variance_pct
+  role: context
+  value: -12.3
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-05-04'
+  reviewed: true
+- id: gl_actual_trx_2026_07_06
+  role: context
+  value: 670
+  sql: select sum(actual_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'GREAT_LAKES' and week_start = DATE '2026-07-06'
+  reviewed: true
+- id: gl_bxa_trx_deduplicated
+  role: context
+  value: 624
+  sql: select sum(t) from (select any_value(trx) t from raw.rx_weekly where week_start = DATE '2026-07-06' and territory_id = 'GREAT_LAKES' and product_id = 'BXA' group by plan_id, hcp_specialty)
+  reviewed: true
 source: docs/planning/user-stories.md#CA-Q1

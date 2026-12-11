@@ -26,5 +26,33 @@ eval_items:
 - FE-14
 - FE-16
 - FE-18
-facts: []
+facts:
+- id: mid_atlantic_variance_trx
+  role: must
+  territory: MID_ATLANTIC
+  value: -730
+  sql: select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-08-04' and DATE '2025-10-27'
+  reviewed: true
+- id: mid_atlantic_variance_pct
+  role: must
+  territory: MID_ATLANTIC
+  value: -7.4
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-08-04' and DATE '2025-10-27'
+  reviewed: true
+- id: others_variance_pct
+  role: context
+  value: -0.4
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST') and week_start between DATE '2025-08-04' and DATE '2025-10-27'
+  reviewed: true
+- id: access_specific_trx
+  role: must
+  territory: MID_ATLANTIC
+  value: -693
+  sql: select sum(variance_trx) - sum(forecast_trx) * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST') and week_start between DATE '2025-08-04' and DATE '2025-10-27') from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-08-04' and DATE '2025-10-27'
+  reviewed: true
+- id: control_rate_predicted_trx
+  role: context
+  value: -37
+  sql: select (select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'MID_ATLANTIC' and week_start between DATE '2025-08-04' and DATE '2025-10-27') * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST') and week_start between DATE '2025-08-04' and DATE '2025-10-27')
+  reviewed: true
 source: docs/planning/user-stories.md#CA-Q5

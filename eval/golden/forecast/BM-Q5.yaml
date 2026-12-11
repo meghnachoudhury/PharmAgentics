@@ -27,5 +27,10 @@ must_not_say:
 action: The Brand Manager sends each check to its owner.
 eval_items:
 - FE-22
-facts: []
+facts:
+- id: southeast_calls_2026_09_07
+  role: context
+  value: 60
+  sql: select sum(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start = DATE '2026-09-07'
+  reviewed: true
 source: docs/planning/user-stories.md#BM-Q5

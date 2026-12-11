@@ -14,7 +14,7 @@ story_text: As the Brand Manager, I want wording I can repeat without overclaimi
 given: the split above.
 when: the report writes its summary.
 then: it uses "matches" and "explains about," never "caused," and keeps the unexplained part in the sentence.
-reference_answer: 'A defensible version: "BXA was 20% below forecast in the week of August 24. About two-thirds of the gap matches Metacora''s share gain since launch. The Southeast coverage gap explains about one-fifth. About one-seventh is not explained yet."'
+reference_answer: 'A defensible version: "BXA was 20% below forecast in the week of August 24. About two-thirds of the gap matches Metacora''s share gain since launch. The Southeast coverage gap explains about one-fifth. About one-eighth is not explained yet."'
 must_not_say:
   text: '"Metacora caused a 655-prescription loss."'
   phrases:
@@ -24,5 +24,11 @@ action: The Brand Manager uses the summary in the leadership update.
 eval_items:
 - FE-24
 - FE-25
-facts: []
+facts:
+- id: national_variance_pct_rounded
+  role: must
+  territory: NATIONAL
+  value: -20
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start = DATE '2026-08-24'
+  reviewed: true
 source: docs/planning/user-stories.md#BM-Q6

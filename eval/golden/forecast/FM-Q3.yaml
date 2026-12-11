@@ -13,8 +13,8 @@ anchor: South Central gap, Sep 2026
 story_text: As the Forecasting Manager, I want the unexplained part kept visible, so that a fully allocated miss does not imply false certainty.
 given: a territory gap with no visible driver.
 when: the report attributes.
-then: the −249 stays an unexplained residual and the report says so.
-reference_answer: 'South Central missed by −701 over five weeks (−19.8%) while other territories missed by 12.8%: about −249 TRx beyond the broad rate. No context table offers a driver: rep calls normal, no vacancy, no access restriction, inventory fill at or above 0.968, feeds clean.'
+then: the −325 stays an unexplained residual and the report says so.
+reference_answer: 'South Central missed by −701 over five weeks (−19.8%) while the six other territories with no event of their own missed by 10.6% (Southeast is left out: its coverage gap ran to 2026-08-31): about −325 TRx beyond the broad rate. No context table offers a driver: rep calls normal, no vacancy, no access restriction, inventory fill at or above 0.977, feeds clean.'
 must_not_say:
   text: a split that allocates the −249 to Metacora or anything else.
   phrases: []
@@ -24,5 +24,28 @@ eval_items:
 - FE-16
 - FE-17
 - FE-18
-facts: []
+facts:
+- id: south_central_variance_trx
+  role: must
+  territory: SOUTH_CENTRAL
+  value: -701
+  sql: select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTH_CENTRAL' and week_start between DATE '2026-08-31' and DATE '2026-09-28'
+  reviewed: true
+- id: south_central_variance_pct
+  role: must
+  territory: SOUTH_CENTRAL
+  value: -19.8
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTH_CENTRAL' and week_start between DATE '2026-08-31' and DATE '2026-09-28'
+  reviewed: true
+- id: others_variance_pct
+  role: context
+  value: -10.6
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','MOUNTAIN','PACIFIC','NORTHWEST') and week_start between DATE '2026-08-31' and DATE '2026-09-28'
+  reviewed: true
+- id: beyond_others_trx
+  role: must
+  territory: SOUTH_CENTRAL
+  value: -325
+  sql: select sum(variance_trx) - sum(forecast_trx) * (select sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','MOUNTAIN','PACIFIC','NORTHWEST') and week_start between DATE '2026-08-31' and DATE '2026-09-28') from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTH_CENTRAL' and week_start between DATE '2026-08-31' and DATE '2026-09-28'
+  reviewed: true
 source: docs/planning/user-stories.md#FM-Q3

@@ -14,7 +14,7 @@ story_text: As the Brand Manager, I want the size of the miss and where it sits,
 given: a broad miss with one territory far worse.
 when: the report's headline is written.
 then: it gives the size in TRx and percent, says the miss is broad, and names Southeast as the concentration.
-reference_answer: BXA ran 6,090 TRx below forecast over nine weeks, 13.7%. Every territory missed, from −8.4% (Mountain) to −27.2% (Southeast). Southeast holds 30% of the miss with 15% of the forecast; Pacific holds 18%.
+reference_answer: 'Over the eight final weeks, 2026-07-13 to 2026-08-31, BXA ran 5,656 TRx below forecast, 14.3%. The week of 2026-07-06 is left out: its national and Great Lakes actuals are provisional (with it the miss reads −6,090, 13.7%). Every territory missed, from −7.7% (Mountain) to −28.5% (Southeast). Southeast holds 31% of the miss with 15% of the forecast; Pacific holds 18%.'
 must_not_say:
   text: '"Southeast drove the miss" as if the rest were on plan.'
   phrases: []
@@ -25,5 +25,61 @@ eval_items:
 - FE-04
 - FE-05
 - FE-24
-facts: []
+facts:
+- id: national_variance_trx
+  role: must
+  territory: NATIONAL
+  value: -5656
+  sql: select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-13' and DATE '2026-08-31'
+  reviewed: true
+- id: national_variance_pct
+  role: must
+  territory: NATIONAL
+  value: -14.3
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-13' and DATE '2026-08-31'
+  reviewed: true
+- id: mountain_variance_pct
+  role: context
+  value: -7.7
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'MOUNTAIN' and week_start between DATE '2026-07-13' and DATE '2026-08-31'
+  reviewed: true
+- id: southeast_variance_pct
+  role: must
+  territory: SOUTHEAST
+  value: -28.5
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-07-13' and DATE '2026-08-31'
+  reviewed: true
+- id: southeast_share_of_miss_pct
+  role: must
+  territory: SOUTHEAST
+  value: 31
+  sql: select 100.0 * (select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-07-13' and DATE '2026-08-31') / (select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-13' and DATE '2026-08-31')
+  reviewed: true
+- id: southeast_share_of_forecast_pct
+  role: context
+  value: 15
+  sql: select 100.0 * (select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-07-13' and DATE '2026-08-31') / (select sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-13' and DATE '2026-08-31')
+  reviewed: true
+- id: pacific_share_of_miss_pct
+  role: context
+  value: 18
+  sql: select 100.0 * (select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start between DATE '2026-07-13' and DATE '2026-08-31') / (select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-13' and DATE '2026-08-31')
+  reviewed: true
+- id: territories_missed
+  role: context
+  value: 8
+  sql: select count(*) from (select territory_id from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id <> 'NATIONAL' and week_start between DATE '2026-07-13' and DATE '2026-08-31' group by 1 having sum(variance_trx) < 0)
+  reviewed: true
+- id: national_variance_trx_with_provisional
+  role: context
+  territory: NATIONAL
+  value: -6090
+  sql: select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-06' and DATE '2026-08-31'
+  reviewed: true
+- id: national_variance_pct_with_provisional
+  role: context
+  territory: NATIONAL
+  value: -13.7
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-06' and DATE '2026-08-31'
+  reviewed: true
 source: docs/planning/user-stories.md#BM-Q1

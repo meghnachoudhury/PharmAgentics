@@ -16,7 +16,7 @@ when: the agent tests hypotheses.
 then: it supports supply, records the competitor and promotion checks that cut against them, and names its comparison group.
 reference_answer: |-
   Supports supply. BXA inventory fill in Pacific ran 0.69 to 0.72 with about 23% backordered. Pacific missed by −1,526 over the five weeks (−39.5%) against −10.2% in other territories. The miss shrank to −8.9% the week supply returned to 1.0.
-  Contradicts competitor. Metacora's Pacific share before June (9.2%) was in line with other territories (8.8% to 10.0%).
+  Contradicts competitor. Metacora's Pacific share before June (9.2%) was in line with other territories (8.7% to 9.8%; 2026-04-13 to 05-25, without 05-04, which New England does not report).
   Contradicts promotion. Pacific rep calls averaged 54 a week with no vacancy.
 must_not_say:
   text: '"Pacific missed because of Metacora."'
@@ -28,5 +28,64 @@ eval_items:
 - FE-10
 - FE-11
 - FE-12
-facts: []
+facts:
+- id: pacific_fill_min
+  role: must
+  territory: PACIFIC
+  value: 0.69
+  sql: select min(inventory_fill_rate) from raw.inventory_weekly where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start between DATE '2026-06-01' and DATE '2026-06-29'
+  reviewed: true
+- id: pacific_fill_max
+  role: context
+  value: 0.72
+  sql: select max(inventory_fill_rate) from raw.inventory_weekly where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start between DATE '2026-06-01' and DATE '2026-06-29'
+  reviewed: true
+- id: pacific_backorder_pct
+  role: context
+  value: 23
+  sql: select 100 * avg(distribution_backorder_rate) from raw.inventory_weekly where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start between DATE '2026-06-01' and DATE '2026-06-29'
+  reviewed: true
+- id: pacific_variance_trx
+  role: must
+  territory: PACIFIC
+  value: -1526
+  sql: select sum(variance_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start between DATE '2026-06-01' and DATE '2026-06-29'
+  reviewed: true
+- id: pacific_variance_pct
+  role: must
+  territory: PACIFIC
+  value: -39.5
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start between DATE '2026-06-01' and DATE '2026-06-29'
+  reviewed: true
+- id: others_variance_pct
+  role: must
+  territory: ANY
+  value: -10.2
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','NORTHWEST') and week_start between DATE '2026-06-01' and DATE '2026-06-29'
+  reviewed: true
+- id: pacific_variance_pct_after
+  role: context
+  value: -8.9
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start = DATE '2026-07-06'
+  reviewed: true
+- id: pacific_metacora_share_pre_june_pct
+  role: context
+  value: 9.2
+  sql: select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'PACIFIC'
+  reviewed: true
+- id: pacific_calls
+  role: context
+  value: 54
+  sql: select avg(rep_calls_aggregated) from raw.promo_activity where product_id = 'BXA' and territory_id = 'PACIFIC' and week_start between DATE '2026-06-01' and DATE '2026-06-29'
+  reviewed: true
+- id: others_metacora_share_min_pct
+  role: context
+  value: 8.7
+  sql: select min(s) from (select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'NEW_ENGLAND' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'MID_ATLANTIC' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'GREAT_LAKES' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'SOUTHEAST' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'SOUTH_CENTRAL' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'MOUNTAIN' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'NORTHWEST') x(s)
+  reviewed: true
+- id: others_metacora_share_max_pct
+  role: context
+  value: 9.8
+  sql: select max(s) from (select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'NEW_ENGLAND' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'MID_ATLANTIC' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'GREAT_LAKES' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'SOUTHEAST' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'SOUTH_CENTRAL' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'MOUNTAIN' union all select 100.0 * sum(trx) filter (where product_id = 'BXE') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-04-13' and DATE '2026-05-25' and week_start <> DATE '2026-05-04' and territory_id = 'NORTHWEST') x(s)
+  reviewed: true
 source: docs/planning/user-stories.md#CA-Q4

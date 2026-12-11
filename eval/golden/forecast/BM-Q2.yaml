@@ -15,7 +15,7 @@ given: one broad and one local driver plus two ruled-out ones.
 when: the report ranks drivers.
 then: each is labelled supported, plausible or insufficient evidence, with its scope.
 reference_answer: |-
-  1. Metacora launch, broad. BXA's share of the basket fell from 35.4% (February) to 30.9% (Aug 17 to Sep 7), a 12.7% relative loss. That matches the broad miss: the national forecast, built before launch, ran 12.7% to 13.7% high in May to August.
+  1. Metacora launch, broad. BXA's share of the basket fell from 35.4% (February) to 30.9% (Aug 17 to Sep 7), a 12.7% relative loss. That matches the broad miss: the national forecast, built before launch, ran 12.7% to 14.3% high in May to August (final weeks; the provisional weeks of 2026-05-04 and 2026-07-06 are left out).
   2. Southeast coverage gap, local. Southeast missed 27.2% over the nine weeks while its aggregated rep calls fell by about 60% in August.
   3. Ruled out for this period: access (no BXA change since 2025) and supply (all BXA fill above 0.95 in August).
 must_not_say:
@@ -28,5 +28,39 @@ eval_items:
 - FE-07
 - FE-09
 - FE-25
-facts: []
+facts:
+- id: bxa_share_february_pct
+  role: must
+  territory: NATIONAL
+  value: 35.4
+  sql: select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-02-02' and DATE '2026-02-23' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')
+  reviewed: true
+- id: bxa_share_aug17_sep7_pct
+  role: context
+  territory: NATIONAL
+  value: 30.9
+  sql: select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-08-17' and DATE '2026-09-07' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')
+  reviewed: true
+- id: bxa_relative_share_loss_pct
+  role: context
+  territory: NATIONAL
+  value: -12.7
+  sql: select 100.0 * ((select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-08-17' and DATE '2026-09-07' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) / (select 100.0 * sum(trx) filter (where product_id = 'BXA') / sum(trx) from reporting.v_reportable_rx where week_start between DATE '2026-02-02' and DATE '2026-02-23' and territory_id in ('NEW_ENGLAND','MID_ATLANTIC','GREAT_LAKES','SOUTHEAST','SOUTH_CENTRAL','MOUNTAIN','PACIFIC','NORTHWEST')) - 1)
+  reviewed: true
+- id: national_pct_may_jun
+  role: context
+  value: -12.7
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-05-04' and DATE '2026-06-29' and actual_is_provisional = 0
+  reviewed: true
+- id: national_pct_jul_aug
+  role: context
+  value: -14.3
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'NATIONAL' and week_start between DATE '2026-07-06' and DATE '2026-08-31' and actual_is_provisional = 0
+  reviewed: true
+- id: southeast_variance_pct_nine_weeks
+  role: context
+  territory: SOUTHEAST
+  value: -27.2
+  sql: select 100.0 * sum(variance_trx) / sum(forecast_trx) from raw.forecast_vs_actual_weekly where product_id = 'BXA' and territory_id = 'SOUTHEAST' and week_start between DATE '2026-07-06' and DATE '2026-08-31'
+  reviewed: true
 source: docs/planning/user-stories.md#BM-Q2
