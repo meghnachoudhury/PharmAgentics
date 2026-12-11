@@ -3,13 +3,16 @@
 What changed in each version of PharmAgentics. The detail behind every entry is in the dated handoffs in
 [`docs/handoffs/`](docs/handoffs/).
 
-## Since v2 (2026-11-28 to 2026-12-09)
+## Since v2 (2026-11-28 to 2026-12-10)
 
 - Lipidara joins the Forecast lane, and Forecast has a Scripted and an Agent engine, as Briefing does.
 - Key-fact scoring is stricter: a number counts only when it is visible, has the right direction and sits with the
   right territory. The earlier 100% on Cardiovela counted numbers in folded detail.
 - A first held-out run (16 questions) and planted events (60 variants of the data with one known cause each), both
   shown on the Evaluation page with their limits.
+- The competitor check also reads the rival's own volume inside the period, after the planted events showed it
+  missed every competitor gain that starts with the change. The briefing states the assumption.
+- A second set of planted events (72, including two causes at once) replaces the first on the Evaluation page.
 - The briefing states how it treats holiday weeks and a competitor's formulary move, with the other assumptions.
 - Web app: a grouped sidebar with icons, a low-confidence line on briefings, and a link preview card for the app URL.
 
